@@ -1,0 +1,610 @@
+--- ff7ec-reunion-android-v3/app/src/main/java/com/ff7ec/reunion/GamePatcher.java	2026-10-08 07:09:07.435360400 -0500
++++ ff7ec-reawakened-android/app/src/main/java/com/ff7ec/reawakened/GamePatcher.java	2026-11-03 08:28:39.395492500 -0600
+@@ -1,4 +1,4 @@
+-package com.ff7ec.reunion;
++package com.ff7ec.reawakened;
+ 
+ import com.android.apksig.ApkSigner;
+ 
+@@ -24,21 +24,24 @@
+ import java.util.zip.ZipOutputStream;
+ 
+ /**
+- * Patches the game's base APK so Unity trusts the private server CA, then re-signs APKs.
++ * Patches the game's base APK so it trusts the player's own Reawakened CA (fetched from their PC), then
++ * re-signs APKs.
+  *
+- * Unity on Android asks Java's default trust manager for getAcceptedIssuers() and verifies with
+- * its own TLS code. That list comes from the network security config's base-config only, so the
+- * CA has to be there. This adds the CA as a raw resource (res/raw/ff7ec_ca.cer) and lists it in
+- * a base-config next to the system CAs, plus in every existing trust-anchors block.
++ * The CA is added to the game as a raw resource (raw/reawakened_ca), so nothing has to be installed in
++ * Android's settings. Unity on Android asks Java's default trust manager for getAcceptedIssuers() and
++ * verifies with its own TLS code. That list comes from the network security config's base-config only,
++ * so the CA has to be trusted there: this adds a base-config trusting the system CAs, the bundled CA and
++ * user-installed CAs, and adds the bundled CA and user CAs to every existing trust-anchors block; pin-sets
++ * are removed. User CAs stay trusted as a fallback, for a PC whose certificate changed since the patch.
+  *
+  * Plain Java with no Android APIs, so it can be run and checked on a PC.
+  */
+ public final class GamePatcher {
+ 
+-    public static final String CA_NAME = "ff7ec_ca";
+-    public static final String CA_PATH = "res/raw/ff7ec_ca.cer";
+     private static final String ARSC = "resources.arsc";
+     private static final String NSC_NAME = "network_security_config";
++    private static final String CA_NAME = "reawakened_ca";
++    private static final String CA_FILE = "res/raw/reawakened_ca.cer";
+ 
+     public interface Progress {
+         void step(String message);
+@@ -49,37 +52,72 @@
+ 
+     // ------------------------------------------------------------------------------------ APKs
+ 
+-    /** Writes an unsigned copy of {@code in} with the CA added and trusted. */
++    /**
++     * Writes an unsigned copy of {@code in} that trusts the CA certificate {@code caDer}. A game patched
++     * before keeps its resource and only gets the new certificate file.
++     */
+     public static void patchBase(File in, File out, byte[] caDer, Progress progress) throws IOException {
++        patchBase(in, out, caDer, null, progress);
++    }
++
++    /**
++     * As {@link #patchBase(File, File, byte[], Progress)}, and when {@code deprotectDex} is non-null it also
++     * de-protects the game by replacing classes8.dex (the packer stub) with it: a rebuilt EntryApplication that
++     * never loads lib__57d5__ and that pre-populates the util001.framework.init string table. See
++     * memory ff7ec-deprotect-solved. The replacement is version-specific (game 4.0.0); the game is EoS/frozen.
++     */
++    public static void patchBase(File in, File out, byte[] caDer, byte[] deprotectDex, Progress progress) throws IOException {
++        patchBase(in, out, caDer, deprotectDex, null, progress);
++    }
++
++    /** Where the de-protected EntryApplication finds the mod script in the base APK (a Java resource). */
++    public static final String MOD_SCRIPT = "ffecmods/ffec-mods.js";
++
++    /**
++     * As above, and when {@code modScript} is non-null it is added as {@link #MOD_SCRIPT}: the de-protected
++     * EntryApplication copies it to the game's files and the mod loader added by {@link #addEntries} runs it.
++     */
++    public static void patchBase(File in, File out, byte[] caDer, byte[] deprotectDex, byte[] modScript,
++                                 Progress progress) throws IOException {
+         try (ZipFile zin = new ZipFile(in)) {
+-            byte[] arsc = readEntry(zin, ARSC);
+-            Arsc table = new Arsc(arsc);
+-            String nscPath = table.filePath("xml", NSC_NAME);
++            byte[] arscIn = readEntry(zin, ARSC);
++            Arsc arsc = new Arsc(arscIn);
++            String nscPath = arsc.filePath("xml", NSC_NAME);
+             if (nscPath == null) {
+                 throw new IOException("The game has no network_security_config; this version isn't supported.");
+             }
+-            int caId = table.addRawFile(CA_NAME, CA_PATH);
+-            byte[] newArsc = table.build();
+-            byte[] newNsc = patchNsc(readEntry(zin, nscPath), caId);
++            String caPath = arsc.filePath("raw", CA_NAME);
++            byte[] newArsc = null;
++            if (caPath == null) {
++                if (zin.getEntry(CA_FILE) != null) throw new IOException(CA_FILE + " is already in the game package.");
++                arsc.addFile("raw", CA_NAME, CA_FILE);
++                caPath = CA_FILE;
++                newArsc = arsc.toBytes();
++            }
++            byte[] newNsc = patchNsc(readEntry(zin, nscPath), arsc.resId("raw", CA_NAME));
+ 
+             progress.step("Rewriting the game package");
+-            try (ZipOutputStream zout = new ZipOutputStream(new FileOutputStream(out))) {
++            try (Counting counter = new Counting(new FileOutputStream(out));
++                 ZipOutputStream zout = new ZipOutputStream(counter)) {
+                 Enumeration<? extends ZipEntry> en = zin.entries();
+                 byte[] buf = new byte[1 << 16];
+                 while (en.hasMoreElements()) {
+                     ZipEntry e = en.nextElement();
+                     String name = e.getName();
+-                    if (isSignatureFile(name) || name.equals(CA_PATH)) continue;
+-                    if (name.equals(ARSC)) {
+-                        putStored(zout, name, newArsc);
+-                    } else if (name.equals(nscPath)) {
+-                        putStored(zout, name, newNsc);
++                    if (isSignatureFile(name) || name.equals(caPath) || name.equals(MOD_SCRIPT)) continue;
++                    if (name.equals(nscPath)) {
++                        putStored(zout, counter, name, newNsc);
++                    } else if (deprotectDex != null && name.equals("classes8.dex")) {
++                        putStored(zout, counter, name, deprotectDex);   // de-protect: swap the packer stub dex
++                    } else if (name.equals(ARSC) && newArsc != null) {
++                        putStored(zout, counter, name, newArsc);
+                     } else if (e.getMethod() == ZipEntry.STORED) {
+                         ZipEntry o = new ZipEntry(name);
+                         o.setMethod(ZipEntry.STORED);
+                         o.setSize(e.getSize());
+                         o.setCompressedSize(e.getSize());
+                         o.setCrc(e.getCrc());
++                        align(o, counter.count);
+                         zout.putNextEntry(o);
+                         copy(zin.getInputStream(e), zout, buf);
+                         zout.closeEntry();
+@@ -89,29 +127,70 @@
+                         zout.closeEntry();
+                     }
+                 }
+-                putStored(zout, CA_PATH, caDer);
++                putStored(zout, counter, caPath, caDer);
++                if (modScript != null) putStored(zout, counter, MOD_SCRIPT, modScript);
+             }
+         }
+     }
+ 
+-    /** True when the base APK already has the CA resource and every trust rule lists it. */
+-    public static boolean isPatched(File base) {
++    /**
++     * Copies a split APK, leaving out its signature, and adds {@code add} (name -> data) as stored entries,
++     * replacing any of the same name. Native libraries come out page-aligned, so they load straight from the APK.
++     */
++    public static void addEntries(File in, File out, java.util.Map<String, byte[]> add) throws IOException {
++        try (ZipFile zin = new ZipFile(in);
++             Counting counter = new Counting(new FileOutputStream(out));
++             ZipOutputStream zout = new ZipOutputStream(counter)) {
++            Enumeration<? extends ZipEntry> en = zin.entries();
++            byte[] buf = new byte[1 << 16];
++            while (en.hasMoreElements()) {
++                ZipEntry e = en.nextElement();
++                String name = e.getName();
++                if (isSignatureFile(name) || add.containsKey(name)) continue;
++                if (e.getMethod() == ZipEntry.STORED) {
++                    ZipEntry o = new ZipEntry(name);
++                    o.setMethod(ZipEntry.STORED);
++                    o.setSize(e.getSize());
++                    o.setCompressedSize(e.getSize());
++                    o.setCrc(e.getCrc());
++                    align(o, counter.count);
++                    zout.putNextEntry(o);
++                    copy(zin.getInputStream(e), zout, buf);
++                    zout.closeEntry();
++                } else {
++                    zout.putNextEntry(new ZipEntry(name));
++                    copy(zin.getInputStream(e), zout, buf);
++                    zout.closeEntry();
++                }
++            }
++            for (java.util.Map.Entry<String, byte[]> a : add.entrySet()) putStored(zout, counter, a.getKey(), a.getValue());
++        }
++    }
++
++    /** True when the base APK carries {@code caDer} and every trust rule trusts it and user CAs. */
++    public static boolean isPatched(File base, byte[] caDer) {
++        byte[] ca = embeddedCa(base);
++        return ca != null && (caDer == null || java.util.Arrays.equals(ca, caDer));
++    }
++
++    /** The CA certificate a patched base APK trusts, or null when it isn't (fully) patched. */
++    public static byte[] embeddedCa(File base) {
+         try (ZipFile z = new ZipFile(base)) {
+-            Arsc table = new Arsc(readEntry(z, ARSC));
+-            String nscPath = table.filePath("xml", NSC_NAME);
+-            int caId = table.resourceId("raw", CA_NAME);
+-            if (nscPath == null || caId < 0) return false;
++            Arsc arsc = new Arsc(readEntry(z, ARSC));
++            String nscPath = arsc.filePath("xml", NSC_NAME), caPath = arsc.filePath("raw", CA_NAME);
++            if (nscPath == null || caPath == null) return null;
+             byte[] nsc = readEntry(z, nscPath);
+-            return java.util.Arrays.equals(nsc, patchNsc(nsc, caId));
++            if (!java.util.Arrays.equals(nsc, patchNsc(nsc, arsc.resId("raw", CA_NAME)))) return null;
++            return readEntry(z, caPath);
+         } catch (IOException | RuntimeException e) {
+-            return false;
++            return null;
+         }
+     }
+ 
+     /** v2 + v3 signature (all of the game's targets are Android 7+, so no v1 is needed). */
+     public static void sign(File in, File out, PrivateKey key, X509Certificate cert) throws Exception {
+         ApkSigner.SignerConfig signer =
+-                new ApkSigner.SignerConfig.Builder("REUNION", key, Collections.singletonList(cert)).build();
++                new ApkSigner.SignerConfig.Builder("FF7EC", key, Collections.singletonList(cert)).build();
+         new ApkSigner.Builder(Collections.singletonList(signer))
+                 .setInputApk(in)
+                 .setOutputApk(out)
+@@ -130,7 +209,7 @@
+                 || u.endsWith(".DSA") || u.endsWith(".EC");
+     }
+ 
+-    private static void putStored(ZipOutputStream z, String name, byte[] data) throws IOException {
++    private static void putStored(ZipOutputStream z, Counting counter, String name, byte[] data) throws IOException {
+         ZipEntry o = new ZipEntry(name);
+         o.setMethod(ZipEntry.STORED);
+         o.setSize(data.length);
+@@ -138,11 +217,51 @@
+         CRC32 crc = new CRC32();
+         crc.update(data);
+         o.setCrc(crc.getValue());
++        align(o, counter.count);
+         z.putNextEntry(o);
+         z.write(data);
+         z.closeEntry();
+     }
+ 
++    /**
++     * Pads a stored entry's local header (zipalign-style extra field) so its data starts on a 4-byte
++     * boundary, or 4096 for native libraries. Android 11+ refuses apps targeting it whose resources.arsc
++     * isn't aligned. {@code offset} is where the entry's local header will start.
++     */
++    private static void align(ZipEntry e, long offset) {
++        int alignment = e.getName().endsWith(".so") ? 4096 : 4;
++        long data = offset + 30 + e.getName().getBytes(StandardCharsets.UTF_8).length;
++        int pad = (int) ((alignment - data % alignment) % alignment);
++        if (pad == 0) return;
++        while (pad < 6) pad += alignment;                                 // room for the extra field's header
++        byte[] extra = new byte[pad];
++        put16(extra, 0, 0xD935);                                         // zipalign's alignment extra field
++        put16(extra, 2, pad - 4);
++        put16(extra, 4, alignment);
++        e.setExtra(extra);
++    }
++
++    /** Counts the bytes written, so entries can be aligned. */
++    private static final class Counting extends java.io.FilterOutputStream {
++        long count;
++
++        Counting(OutputStream out) {
++            super(out);
++        }
++
++        @Override
++        public void write(int b) throws IOException {
++            out.write(b);
++            count++;
++        }
++
++        @Override
++        public void write(byte[] b, int off, int len) throws IOException {
++            out.write(b, off, len);
++            count += len;
++        }
++    }
++
+     private static byte[] readEntry(ZipFile z, String name) throws IOException {
+         ZipEntry e = z.getEntry(name);
+         if (e == null) throw new IOException("Missing " + name + " in the game package.");
+@@ -261,6 +380,7 @@
+             System.arraycopy(styleData, 0, n, newStrStart + newStrLen, styleData.length);
+             put32(n, 4, newSize);
+             put32(n, 8, count + 1);
++            put32(n, 16, flags & ~0x1);                                        // no longer sorted
+             put32(n, 20, newStrStart);
+             put32(n, 24, styleData.length > 0 ? newStrStart + newStrLen : 0);
+             chunk = n;
+@@ -303,7 +423,6 @@
+         private Pool keyPool;
+         private final List<byte[]> pkgChunks = new ArrayList<>();   // after the two pools
+         private final List<byte[]> trailing = new ArrayList<>();      // other packages / chunks, unchanged
+-        private final int pkgId;
+ 
+         Arsc(byte[] b) throws IOException {
+             if (u16(b, 0) != 0x0002) throw new IOException("resources.arsc is not a resource table.");
+@@ -321,7 +440,6 @@
+             }
+             if (g == null || pkg == null) throw new IOException("Unexpected resources.arsc layout.");
+             global = g;
+-            pkgId = 0x7F;
+ 
+             int phs = u16(pkg, 2);
+             pkgHeader = slice(pkg, 0, phs);
+@@ -392,27 +510,8 @@
+             return (flags & 0x08) != 0 ? u16(c, abs) : u32(c, abs + 4);   // compact entries keep the key in 16 bits
+         }
+ 
+-        /** File path of a default-config file resource such as xml/network_security_config. */
+-        String filePath(String type, String name) {
+-            int t = typeId(type), key = keyPool.indexOf(name);
+-            if (t < 0 || key < 0) return null;
+-            int ci = defaultTypeChunk(t);
+-            if (ci < 0) return null;
+-            byte[] c = pkgChunks.get(ci);
+-            int start = u32(c, 16);
+-            for (int off : entries(c).values()) {
+-                int abs = start + off;
+-                if (entryKey(c, abs) != key) continue;
+-                int flags = u16(c, abs + 2);
+-                if ((flags & 0x08) != 0) return global.strings.get(u32(c, abs + 4));
+-                int v = abs + u16(c, abs);                          // Res_value after the entry header
+-                if ((c[v + 3] & 0xFF) == 0x03) return global.strings.get(u32(c, v + 4));
+-            }
+-            return null;
+-        }
+-
+-        /** ID of a default-config resource, or -1. */
+-        int resourceId(String type, String name) {
++        /** Entry index of a default-config resource such as raw/reawakened_ca, or -1. */
++        private int entryIndex(String type, String name) {
+             int t = typeId(type), key = keyPool.indexOf(name);
+             if (t < 0 || key < 0) return -1;
+             int ci = defaultTypeChunk(t);
+@@ -420,108 +519,101 @@
+             byte[] c = pkgChunks.get(ci);
+             int start = u32(c, 16);
+             for (java.util.Map.Entry<Integer, Integer> e : entries(c).entrySet()) {
+-                if (entryKey(c, start + e.getValue()) == key) return (pkgId << 24) | (t << 16) | e.getKey();
++                if (entryKey(c, start + e.getValue()) == key) return e.getKey();
+             }
+             return -1;
+         }
+ 
+-        /** Adds raw/{name} -> path in the default config (or finds it) and returns its resource ID. */
+-        int addRawFile(String name, String path) throws IOException {
+-            int existing = resourceId("raw", name);
+-            if (existing >= 0) return existing;
+-            int t = typeId("raw");
+-            if (t < 0) throw new IOException("The game has no raw resources; this version isn't supported.");
+-            int ci = defaultTypeChunk(t);
+-            if (ci < 0) throw new IOException("The game has no default raw resources; this version isn't supported.");
+-            byte[] c = pkgChunks.get(ci);
+-            TreeMap<Integer, Integer> map = entries(c);
++        /** Resource id of a default-config resource, or -1. */
++        int resId(String type, String name) {
++            int i = entryIndex(type, name);
++            return i < 0 ? -1 : (u32(pkgHeader, 8) << 24) | (typeId(type) << 16) | i;
++        }
+ 
+-            int specIdx = -1;
++        /** File path of a default-config file resource such as xml/network_security_config. */
++        String filePath(String type, String name) {
++            int i = entryIndex(type, name);
++            if (i < 0) return null;
++            byte[] c = pkgChunks.get(defaultTypeChunk(typeId(type)));
++            int abs = u32(c, 16) + entries(c).get(i);
++            int flags = u16(c, abs + 2);
++            if ((flags & 0x08) != 0) return global.strings.get(u32(c, abs + 4));
++            if ((flags & 0x01) != 0) return null;                   // a bag (style, array…), not a file
++            int v = abs + u16(c, abs);                              // Res_value after the entry header
++            return (c[v + 3] & 0xFF) == 0x03 ? global.strings.get(u32(c, v + 4)) : null;
++        }
++
++        /**
++         * Adds a default-config file resource (type/name -> path) as the type's last entry. Other configs of
++         * the type keep their shorter entry lists, which Android reads as "no value in this config".
++         */
++        void addFile(String type, String name, String path) throws IOException {
++            int t = typeId(type);
++            int spec = -1;
+             for (int i = 0; i < pkgChunks.size(); i++) {
+-                byte[] s = pkgChunks.get(i);
+-                if (u16(s, 0) == 0x0202 && (s[8] & 0xFF) == t) specIdx = i;
++                byte[] c = pkgChunks.get(i);
++                if (u16(c, 0) == 0x0202 && (c[8] & 0xFF) == t) spec = i;
+             }
+-            if (specIdx < 0) throw new IOException("No raw type spec in resources.arsc.");
+-            byte[] spec = pkgChunks.get(specIdx);
+-            int index = u32(spec, 12);                                // the new entry goes at the end
+-
+-            int key = keyPool.indexOrAdd(name);
+-            int value = global.indexOrAdd(path);
+-
+-            // typeSpec: one more (zero) config-change flag.
+-            byte[] ns = new byte[spec.length + 4];
+-            System.arraycopy(spec, 0, ns, 0, spec.length);
++            int ci = t < 0 ? -1 : defaultTypeChunk(t);
++            if (spec < 0 || ci < 0) throw new IOException("The game has no " + type + " resources to add to.");
++
++            // Type spec: one more entry, with no config flags.
++            byte[] s = pkgChunks.get(spec);
++            int shs = u16(s, 2), count = u32(s, 12);
++            byte[] ns = new byte[shs + 4 * (count + 1)];
++            System.arraycopy(s, 0, ns, 0, shs + 4 * count);
+             put32(ns, 4, ns.length);
+-            put32(ns, 12, index + 1);
+-            pkgChunks.set(specIdx, ns);
++            put32(ns, 12, count + 1);
++            pkgChunks.set(spec, ns);
+ 
+-            // type: rebuild offsets and add the entry at the end of the entry data.
+-            int hs = u16(c, 2), flags = c[9] & 0xFF, start = u32(c, 16);
++            // Default-config type chunk, rewritten with plain 32-bit offsets and the new entry at the end.
++            int key = keyPool.indexOrAdd(name), str = global.indexOrAdd(path);
++            byte[] c = pkgChunks.get(ci);
++            int hs = u16(c, 2), start = u32(c, 16);
++            TreeMap<Integer, Integer> offsets = entries(c);
+             byte[] data = slice(c, start, c.length);
+-            ByteBuffer entry = le(16);
+-            entry.putShort((short) 8).putShort((short) 0).putInt(key);
+-            entry.putShort((short) 8).put((byte) 0).put((byte) 0x03).putInt(value);
+-            map.put(index, data.length);
+-
+-            boolean sparse = (flags & 0x01) != 0;
+-            boolean off16 = (flags & 0x02) != 0 && (data.length + 16) / 4 < 0xFFFF;
+-            if (!off16) flags &= ~0x02;
+-            int count = sparse ? map.size() : index + 1;
+-            int arrBytes = sparse ? 4 * count : (off16 ? 2 * count : 4 * count);
+-            int newStart = align4(hs + arrBytes);
+-            byte[] n = new byte[newStart + data.length + 16];
+-            System.arraycopy(c, 0, n, 0, hs);
+-            if (sparse) {
+-                int k = 0;
+-                for (java.util.Map.Entry<Integer, Integer> e : map.entrySet()) {
+-                    put16(n, hs + 4 * k, e.getKey());
+-                    put16(n, hs + 4 * k + 2, e.getValue() / 4);
+-                    k++;
+-                }
+-            } else {
+-                for (int i = 0; i < count; i++) {
+-                    Integer off = map.get(i);
+-                    if (off16) put16(n, hs + 2 * i, off == null ? 0xFFFF : off / 4);
+-                    else put32(n, hs + 4 * i, off == null ? -1 : off);
+-                }
+-            }
+-            System.arraycopy(data, 0, n, newStart, data.length);
+-            System.arraycopy(entry.array(), 0, n, newStart + data.length, 16);
+-            n[9] = (byte) flags;
+-            put32(n, 4, n.length);
+-            put32(n, 12, count);
+-            put32(n, 16, newStart);
+-            pkgChunks.set(ci, n);
+-
+-            return (pkgId << 24) | (t << 16) | index;
++            int n = count + 1, newStart = hs + 4 * n;
++            byte[] nc = new byte[newStart + data.length + 16];
++            System.arraycopy(c, 0, nc, 0, hs);
++            nc[9] = (byte) (c[9] & ~0x03);                          // not sparse, 32-bit offsets
++            put32(nc, 4, nc.length);
++            put32(nc, 12, n);
++            put32(nc, 16, newStart);
++            for (int i = 0; i < count; i++) put32(nc, hs + 4 * i, offsets.getOrDefault(i, -1));
++            put32(nc, hs + 4 * count, data.length);
++            System.arraycopy(data, 0, nc, newStart, data.length);
++            int e = newStart + data.length;
++            put16(nc, e, 8);                                        // ResTable_entry: size, flags, key
++            put16(nc, e + 2, 0);
++            put32(nc, e + 4, key);
++            put16(nc, e + 8, 8);                                    // Res_value: size, res0, string
++            nc[e + 10] = 0;
++            nc[e + 11] = 0x03;
++            put32(nc, e + 12, str);
++            pkgChunks.set(ci, nc);
+         }
+ 
+-        byte[] build() {
++        byte[] toBytes() {
+             ByteArrayOutputStream pkg = new ByteArrayOutputStream();
+             byte[] ph = pkgHeader.clone();
+-            int typeOff = ph.length;
+-            int keyOff = typeOff + typePool.chunk.length;
+-            put32(ph, 268, typeOff);
+-            put32(ph, 276, keyOff);
+-            int pkgSize = keyOff + keyPool.chunk.length;
+-            for (byte[] c : pkgChunks) pkgSize += c.length;
+-            put32(ph, 4, pkgSize);
+             pkg.write(ph, 0, ph.length);
+             pkg.write(typePool.chunk, 0, typePool.chunk.length);
+             pkg.write(keyPool.chunk, 0, keyPool.chunk.length);
+             for (byte[] c : pkgChunks) pkg.write(c, 0, c.length);
++            byte[] p = pkg.toByteArray();
++            put32(p, 4, p.length);
++            put32(p, 268, ph.length);                               // typeStrings
++            put32(p, 276, ph.length + typePool.chunk.length);       // keyStrings
+ 
+-            ByteArrayOutputStream out = new ByteArrayOutputStream();
++            ByteArrayOutputStream all = new ByteArrayOutputStream();
+             byte[] h = header.clone();
+-            int total = h.length + global.chunk.length + pkg.size();
+-            for (byte[] c : trailing) total += c.length;
+-            put32(h, 4, total);
+-            out.write(h, 0, h.length);
+-            out.write(global.chunk, 0, global.chunk.length);
+-            byte[] p = pkg.toByteArray();
+-            out.write(p, 0, p.length);
+-            for (byte[] c : trailing) out.write(c, 0, c.length);
+-            return out.toByteArray();
++            all.write(h, 0, h.length);
++            all.write(global.chunk, 0, global.chunk.length);
++            all.write(p, 0, p.length);
++            for (byte[] c : trailing) all.write(c, 0, c.length);
++            byte[] b = all.toByteArray();
++            put32(b, 4, b.length);
++            return b;
+         }
+     }
+ 
+@@ -530,10 +622,12 @@
+     private static final int XML_START = 0x0102, XML_END = 0x0103;
+ 
+     /**
+-     * Adds a base-config trusting system CAs + the bundled CA (if there is no base-config), adds the
+-     * bundled CA to every trust-anchors block that lacks it, and removes pin-sets.
++     * Adds a base-config trusting system CAs, the bundled CA (resource {@code caId}) and user CAs (if there is
++     * no base-config), adds the bundled CA and user CAs to every trust-anchors block that lacks them, and
++     * removes pin-sets. An already-patched file comes back unchanged.
+      */
+     static byte[] patchNsc(byte[] xml, int caId) throws IOException {
++        if (caId < 0) throw new IOException("The bundled certificate resource is missing.");
+         if (u16(xml, 0) != 0x0003) throw new IOException("network_security_config is not compiled XML.");
+         int hs = u16(xml, 2);
+         int poolSize = u32(xml, hs + 4);
+@@ -550,23 +644,27 @@
+         int sCerts = pool.indexOrAdd("certificates");
+         int sSrc = pool.indexOrAdd("src");
+         int sSystem = pool.indexOrAdd("system");
++        int sUser = pool.indexOrAdd("user");
+         int sPinSet = pool.indexOf("pin-set");
+         int sRoot = pool.indexOf("network-security-config");
+ 
+-        // Which trust-anchors blocks already list the CA, and is there a base-config?
++        // Which trust-anchors blocks already trust user CAs / the bundled CA, and is there a base-config?
+         boolean hasBase = false;
+-        List<Boolean> anchorHasCa = new ArrayList<>();
++        List<Boolean> anchorHasUser = new ArrayList<>(), anchorHasCa = new ArrayList<>();
+         int open = -1;
+         for (byte[] c : chunks) {
+             if (u16(c, 0) != XML_START) continue;
+             int name = u32(c, 20);
+             if (name == sBase) hasBase = true;
+             if (name == sAnchors) {
++                anchorHasUser.add(false);
+                 anchorHasCa.add(false);
+-                open = anchorHasCa.size() - 1;
++                open = anchorHasUser.size() - 1;
+             }
+-            if (name == sCerts && open >= 0 && refersTo(c, sSrc, caId)) anchorHasCa.set(open, true);
++            if (name == sCerts && open >= 0 && refersTo(c, sSrc, sUser)) anchorHasUser.set(open, true);
++            if (name == sCerts && open >= 0 && references(c, sSrc, caId)) anchorHasCa.set(open, true);
+         }
++        int[][] caAttr = {{sSrc, -1, 0x01, caId}};                   // src="@raw/reawakened_ca"
+ 
+         List<byte[]> out = new ArrayList<>();
+         int anchor = -1, skipDepth = 0;
+@@ -584,16 +682,25 @@
+             out.add(c);
+             if (type != XML_START) continue;
+             int name = u32(c, 20), line = u32(c, 8);
+-            if (name == sAnchors && !anchorHasCa.get(++anchor)) {
+-                out.add(start(line, sCerts, new int[][]{{sSrc, -1, 0x01, caId}}));
+-                out.add(end(line, sCerts));
++            if (name == sAnchors) {
++                anchor++;
++                if (!anchorHasCa.get(anchor)) {
++                    out.add(start(line, sCerts, caAttr));
++                    out.add(end(line, sCerts));
++                }
++                if (!anchorHasUser.get(anchor)) {
++                    out.add(start(line, sCerts, new int[][]{{sSrc, sUser, 0x03, sUser}}));
++                    out.add(end(line, sCerts));
++                }
+             }
+             if (name == sRoot && !hasBase) {
+                 out.add(start(line, sBase, new int[0][]));
+                 out.add(start(line, sAnchors, new int[0][]));
+                 out.add(start(line, sCerts, new int[][]{{sSrc, sSystem, 0x03, sSystem}}));
+                 out.add(end(line, sCerts));
+-                out.add(start(line, sCerts, new int[][]{{sSrc, -1, 0x01, caId}}));
++                out.add(start(line, sCerts, caAttr));
++                out.add(end(line, sCerts));
++                out.add(start(line, sCerts, new int[][]{{sSrc, sUser, 0x03, sUser}}));
+                 out.add(end(line, sCerts));
+                 out.add(end(line, sAnchors));
+                 out.add(end(line, sBase));
+@@ -612,11 +719,24 @@
+         return all.toByteArray();
+     }
+ 
+-    private static boolean refersTo(byte[] c, int attrName, int resId) {
++    /** True when the element has attribute attrName set to the string with pool index value. */
++    private static boolean refersTo(byte[] c, int attrName, int value) {
++        int attrStart = 16 + u16(c, 24), attrSize = u16(c, 26), count = u16(c, 28);
++        for (int i = 0; i < count; i++) {
++            int a = attrStart + attrSize * i;
++            if (u32(c, a + 4) != attrName) continue;
++            if (u32(c, a + 8) == value) return true;                                   // raw string value
++            if ((c[a + 15] & 0xFF) == 0x03 && u32(c, a + 16) == value) return true;   // typed string value
++        }
++        return false;
++    }
++
++    /** True when the element has attribute attrName set to a reference to resource id. */
++    private static boolean references(byte[] c, int attrName, int id) {
+         int attrStart = 16 + u16(c, 24), attrSize = u16(c, 26), count = u16(c, 28);
+         for (int i = 0; i < count; i++) {
+             int a = attrStart + attrSize * i;
+-            if (u32(c, a + 4) == attrName && (c[a + 15] & 0xFF) == 0x01 && u32(c, a + 16) == resId) return true;
++            if (u32(c, a + 4) == attrName && (c[a + 15] & 0xFF) == 0x01 && u32(c, a + 16) == id) return true;
+         }
+         return false;
+     }

@@ -1,0 +1,23 @@
+# Whitelist: ignore everything, then opt source back in.
+# APKs, .so/.dex, signing keys (.jks/.p12/.keystore) and logs must NEVER be committed.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/CLAUDE.md
+!/HANDOFF.md
+!/COOP-TITLES-AND-LOBBY.md
+!/mod-sources/
+!/app-changes/
+!/deprotect-src/
+!/bundled/
+/bundled/*
+!/bundled/ffec-mods.js
+*.apk
+*.so
+*.dex
+*.jks
+*.p12
+*.keystore
+*.log
+__pycache__/
