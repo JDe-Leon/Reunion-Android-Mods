@@ -14,6 +14,7 @@ function bootLog(s) { try { var f = new File("/storage/emulated/0/Android/data/c
   bootLog("[ffec] script start, il2cpp " + (Process.findModuleByName("libil2cpp.so") ? "in the module list" : "not in the module list"));
 })();
 function ilModule() {
+  if (ilModule.found) return ilModule.found;   // the translator maps the file again later, which would hide the image from the scan below
   var lines; try { lines = File.readAllText("/proc/self/maps").split("\n").filter(function (l) { return /\/libil2cpp\.so$/.test(l); }); } catch (e) { return null; }
   // the translator also maps the whole file once as plain data; the loaded image is the last mapping at offset 0
   var first = -1; lines.forEach(function (l, i) { if (l.split(/\s+/)[2] === "00000000") first = i; });
@@ -33,7 +34,7 @@ function ilModule() {
     for (var s = symtab; s.compare(strtab) < 0; s = s.add(24)) { var v = s.add(8).readU64().toNumber(); if (v && (s.add(4).readU8() & 0xf) === 2) out[strtab.add(s.readU32()).readCString()] = base.add(v); }
     return (ex = out);
   }
-  return { name: "libil2cpp.so", path: path, base: base, size: end.sub(base).toUInt32(),
+  return ilModule.found = { name: "libil2cpp.so", path: path, base: base, size: end.sub(base).toUInt32(),
     findExportByName: function (n) { return exports()[n] || null; },
     getExportByName: function (n) { var p = exports()[n] || Module.findGlobalExportByName(n); if (!p) throw new Error("no export " + n); return p; },
     enumerateExports: function () { var e = exports(); return Object.keys(e).map(function (n) { return { type: "function", name: n, address: e[n] }; }); },
@@ -5243,6 +5244,10 @@ setTimeout(function () {
           if (!/BattleModeType/.test(at[O_MODE] || "") || !/BattleResourceId/.test(at[O_RES] || "")) wlog("! BattleSystem +0x110 = " + at[O_MODE] + ", +0x140 = " + at[O_RES] + " (not the mode / battle id)");
         } catch (e) { wlog("BattleSystem fields: " + e); }
         var curMulti = false, curBs = null, lastMode = -1;
+        // #1283 (PC cee821d8): Setup's own flags after max_damage.js has rewritten them - withLogic on, isMulti and
+        // usesBattleServer off = the whole fight runs on this phone (Max Damage / other server-run solo fights our server
+        // has the phone fight). No other game follows it, so the skip can't desync anything; co-op and hub fights stay off.
+        var curLocal = false;
         var battleMode = function () { try { return curBs ? curBs.add(O_MODE).readU32() : 0; } catch (e) { return 0; } };
         var battleRes = function () { try { return curBs ? curBs.add(O_RES).readS64().toNumber() : 0; } catch (e) { return 0; } };
         var CONVERTED = {}; [11, 12, 13, 14, 15, 16, 17].forEach(function (x) { CONVERTED[x] = 1; });   // Reunion's converted battles
@@ -5257,9 +5262,18 @@ setTimeout(function () {
         if (setup) safeAttach("setup.virtualAddress", setup.virtualAddress, { onEnter: function (a) {
           try { curBs = a[0]; curMulti = (a[2].toUInt32() & 255) !== 0; } catch (e) { wlog("! Setup: " + e); }
         } });
+        // max_damage.js puts its Setup hook in at the same 25 s as this file, after it; this one goes in 5 s later so it
+        // runs after max_damage's and sees the flags it set (hooks on one address run in the order they were put in).
+        // Not in = curLocal stays false = the skips as before.
+        if (setup) setTimeout(function () { I.perform(function () {
+          safeAttach("setup (local)", setup.virtualAddress, { onEnter: function (a) {
+            try { curLocal = (a[1].toUInt32() & 255) !== 0 && (a[2].toUInt32() & 255) === 0 && (a[3].toUInt32() & 255) === 0; wlog("battle setup: isMulti=" + curMulti + " local=" + curLocal); } catch (e) { curLocal = false; wlog("! Setup (local): " + e); }
+          } });
+        }); }, 5000);
+        var skipSolo = function () { return realSolo() || (!curMulti && curLocal); };   // #1283: realSolo() is off for converted server battles
         // what the button does for each: "skip", "speed" or null (no button)
-        var lbMode = function () { if (!realSolo()) return null; var f = rd(); return f.lbskip ? "skip" : null; }; // 11-04: speed-up switches dropped (the skip covers it)
-        var bossMode = function () { if (!realSolo()) return null; var f = rd(); return f.bossskip ? "skip" : null; };
+        var lbMode = function () { if (!skipSolo()) return null; var f = rd(); return f.lbskip ? "skip" : null; }; // 11-04: speed-up switches dropped (the skip covers it)
+        var bossMode = function () { if (!skipSolo()) return null; var f = rd(); return f.bossskip ? "skip" : null; };
         var enemyOn = function () { return rd().enemy && !curMulti; };
 
         var skc = img.class("Command.Battle.CutsceneSkipperPresenter");
@@ -5499,7 +5513,7 @@ setTimeout(function () {
         } catch (e) { wlog("! boss hooks: " + e); }
         safeAttach("img.class('Command.Battle.LimitBreakManager').method('OnDestroyInterna", img.class("Command.Battle.LimitBreakManager").method("OnDestroyInternal").virtualAddress, { onEnter: function () {
           live = {}; nLive = 0; boss = {}; nBoss = 0; ents = {}; reset(); recs = []; replayGen++; lbSnd = {}; lbAt = {}; lbSkipped = {}; curLB = null; globalThis.__ffecLB = false; shown = false; base = 1;
-          curMulti = false; curBs = null; lastMode = -1;
+          curMulti = false; curLocal = false; curBs = null; lastMode = -1;
           try { setTS(1); } catch (e) {}
         } });
         // 11-04 (tester: racing through is a speed-up, not a skip): the skip asks the game's own skill skip ("ignore",
@@ -7269,6 +7283,542 @@ setTimeout(function () {
 })();
 
 
+// ---- ffec-story-scenes (phone, 11-10): Reunion's Story > Scenes switches (its ffec-core.js "text", "storyskip",
+// "storychoice"), by class and method name instead of the PC's addresses.
+//  text        Command.Novel.TextTyper: type speed, default speed and new-line wait divided by 3 (by 30 while battle
+//              dialogue is being advanced by storyskip). Re-applied at each Play/PlayAsync/SetText.
+//  storyskip   Command.Dungeon.DungeonSystem.Update in a story dungeon (main / event / character story, types 1/-2/-3)
+//              with the game's own skip allowed: once the scene has started and its SKIP button can be pressed, presses
+//              it the game's way (SetStorySkip(true) + DungeonLuaPlayer.Skip(); a movie is stopped). Battle dialogue
+//              (BattleScreenTalkPrinterManager) is advanced line by line in solo fights.
+//  storychoice SelectionTalkWindow: 0.5 s after a choice window opens in a story dungeon, one of its usable choices is
+//              tapped at random. The PC taps with SingleTapButton.ForceTapSteamUICursor, which this build lacks:
+//              globalThis.ffecTap (below) finds the button's own tap path.
+// All read ffec-features.json live (cached 1 s), off unless true. Logged as [story].
+(function () {
+  var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
+  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  function tlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [story] " + s + "\n"); f.close(); } catch (e) {} }
+  var fj = {}, fAt = 0;
+  function feat(k) {
+    var t = Date.now();
+    if (t - fAt > 1000) { fAt = t; try { fj = JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) {} }
+    return fj[k];
+  }
+  function on(k) { return feat(k) === true; }
+  var TEXT_X = 3;
+  var btalkUntil = 0, ttLast = 0;
+  function tdiv() { return btalkUntil > Date.now() ? 30 : on("text") ? TEXT_X : 1; }
+  function isStory(t) { return t === 1 || t === -2 || t === -3; }
+
+  function install() {
+    var I = globalThis.Il2Cpp;
+    if (!I) { tlog("NOT installed: no Il2Cpp bridge"); return; }
+    I.perform(function () {
+      var img = I.domain.assembly("Assembly-CSharp").image;
+      // ---- a button's tap, the game's way (shared: story_extras.js uses it too). This build has no
+      // SingleTapButton.ForceTapSteamUICursor; tried in order: a no-argument tap method on the button's class chain,
+      // then OnPointerClick with a left-button PointerEventData.
+      var TAPS = ["ForceTapSteamUICursor", "ForceTap", "Tap", "OnTap", "ExecuteTap", "InvokeTap", "Click", "OnClick"];
+      var tapWay = {}, dumped = false;
+      function pointerData() {   // a fresh one per tap (taps are rare): left button, the current EventSystem
+        var ui = I.domain.assembly("UnityEngine.UI").image;
+        var PE = ui.class("UnityEngine.EventSystems.PointerEventData"), ES = ui.class("UnityEngine.EventSystems.EventSystem");
+        var o = PE.alloc(); o.method(".ctor", 1).invoke(ES.method("get_current").invoke());
+        return o;
+      }
+      globalThis.ffecTap = function (b) {
+        var k = b.class.name, w = tapWay[k];
+        if (!w) {
+          if (!dumped) {
+            dumped = true;
+            var names = []; for (var c = b.class; c && names.length < 200; c = c.parent) c.methods.forEach(function (m) { if (!m.isStatic && m.parameterCount <= 1) names.push(c.name + "." + m.name + "/" + m.parameterCount); });
+            tlog("tap: " + k + " methods: " + names.join(", "));
+          }
+          for (var c2 = b.class; c2 && !w; c2 = c2.parent) for (var i = 0; i < TAPS.length && !w; i++) { var m = c2.tryMethod(TAPS[i], 0); if (m && !m.isStatic) w = { m: m, how: c2.name + "." + TAPS[i] }; }
+          if (!w) for (var c3 = b.class; c3 && !w; c3 = c3.parent) { var p = c3.tryMethod("OnPointerClick", 1); if (p && !p.isStatic) w = { m: p, how: c3.name + ".OnPointerClick", ped: true }; }
+          if (!w) throw new Error("no tap method on " + k);
+          tapWay[k] = w; tlog("tap: " + k + " via " + w.how);
+        }
+        if (w.ped) w.m.bind(b).invoke(pointerData()); else w.m.bind(b).invoke();
+      };
+
+      // ---- text
+      try {
+        var tt = img.class("Command.Novel.TextTyper"), ttK = tt.handle, trec = {};
+        var recOf = function (h) { var k = h.toString(); return trec[k] || (trec[k] = {}); };
+        var FIELDS = [["SetTypeSpeed", "_typeSpeed"], ["SetDefaultTypeSpeed", "_defaultTypeSpeed"], ["SetNewLineWaitSec", "_newLineWaitSec"]];
+        FIELDS.forEach(function (fs) {
+          var off = tt.field(fs[1]).offset;
+          Interceptor.attach(tt.method(fs[0], 1).virtualAddress, {
+            onEnter: function (a) { this.o = a[0]; },
+            onLeave: function () {
+              try {
+                var p = this.o;
+                if (p.isNull() || !p.readPointer().equals(ttK)) return;
+                var v = p.add(off).readFloat(), d = tdiv();
+                recOf(p)[fs[1]] = [v, d];
+                if (d !== 1) p.add(off).writeFloat(v / d);
+              } catch (e) { tlog("! text " + fs[0] + ": " + e); }
+            }
+          });
+        });
+        var ensure = function (o) {
+          var r = recOf(o.handle), d = tdiv();
+          FIELDS.forEach(function (fs) {
+            var fl = o.field(fs[1]), v = fl.value, e = r[fs[1]];
+            if (!e || Math.abs(v - e[0] / e[1]) > 1e-6) e = r[fs[1]] = [v, 1];
+            if (e[1] !== d) { fl.value = e[0] / d; e[1] = d; }
+          });
+        };
+        [["Play", 1], ["PlayAsync", 1], ["SetText", 2]].forEach(function (mn) {
+          Interceptor.attach(tt.method(mn[0], mn[1]).virtualAddress, { onEnter: function (a) {
+            ttLast = Date.now();
+            try { ensure(new I.Object(a[0])); } catch (e) { tlog("! text " + mn[0] + ": " + e); }
+          } });
+        });
+        tlog("text: TextTyper hooks installed");
+      } catch (e) { tlog("! text hooks: " + e); }
+
+      // ---- storyskip
+      var SS_DELAY_MS = 400, SS_RETRY_MS = 250, SS_STEP_MS = 1700;
+      var dsys = null, O_TYPE = -1;
+      var shared = function (c, up) {
+        var p = c; for (var i = 0; i < up; i++) p = p.parent;
+        if (!p || p.name.indexOf("SharedMonoBehaviour") !== 0) throw new Error(c.name + ": SharedMonoBehaviour not " + up + " up");
+        return p.method("get_Instance", 0);
+      };
+      var one = function (g) { var o = g.invoke(); if (o instanceof NativePointer) o = new I.Object(o); return o && !o.isNull() ? o : null; };
+      try {
+        dsys = img.class("Command.Dungeon.DungeonSystem");
+        var getPlayer = shared(img.class("Command.Lua.Dungeon.DungeonLuaPlayer"), 2);
+        var getHud = shared(img.class("Command.Dungeon.HUD"), 1);
+        var getMovie = shared(img.class("Command.MoviePlayer"), 1);
+        O_TYPE = dsys.field("<DungeonType>k__BackingField").offset;
+        var O_SKIP = dsys.field("_enableSkip").offset, O_VAL = -1;
+        var ssSince = 0, ssLast = 0, ssDone = "", ssWhy = "", ssErrs = 0, ssKey = "", ssKeyAt = 0;
+        var note = function (s) { if (s !== ssWhy) { ssWhy = s; tlog("storyskip: " + s); } };
+        var attempt = function (s) {
+          var hud = one(getHud);
+          if (!hud) return note("waiting: no dungeon HUD");
+          if (hud.field("_isOpenModal").value) return note("waiting: a menu is open");
+          var pres = hud.field("_menuButtonPresenter").value;
+          if (pres.isNull()) return note("waiting: no menu buttons");
+          var view = pres.field("_view").value;
+          if (view.isNull()) return note("waiting: no menu buttons view");
+          if (!view.field("<IsDisplayStoryButtons>k__BackingField").value) return note("not offered: the story buttons are hidden");
+          var mv = one(getMovie);
+          if (mv && mv.method("get_IsExecuting", 0).invoke()) {
+            new I.Object(s).method("SetStorySkip", 1).invoke(true);
+            mv.method("Stop", 0).invoke();
+            ssWhy = ""; tlog("storyskip: movie stopped");
+            return;
+          }
+          var p = one(getPlayer);
+          if (!p) return note("waiting: no scene player");
+          var an = p.field("<CurrentAssetName>k__BackingField").value;
+          var key = (an.isNull() ? "?" : an.content) + " #" + p.field("<CurrentExecuteIndex>k__BackingField").value;
+          if (key === ssDone) return;
+          if (p.field("_executingSkip").value) return;
+          if (!p.method("get_IsExecuting", 0).invoke()) return note("waiting: " + key + " is not running");
+          var now = Date.now();
+          if (key !== ssKey) { ssKey = key; ssKeyAt = now; }
+          var btn = view.method("get_StorySkipButton", 0).invoke();
+          if (btn instanceof NativePointer) btn = btn.isNull() ? null : new I.Object(btn);
+          if (!btn || btn.isNull() || !btn.method("get_isActiveAndEnabled", 0).invoke() || !btn.method("get_IsEnabled", 0).invoke()) return note("waiting: " + key + " - the SKIP button cannot be pressed yet");
+          if (ttLast < ssKeyAt && now - ssKeyAt < SS_STEP_MS) return note("waiting: " + key + " has not started (no text yet)");
+          new I.Object(s).method("SetStorySkip", 1).invoke(true);
+          var ok = p.method("Skip", 0).invoke();
+          if (!ok) return note(key + ": the game refused the skip");
+          ssWhy = ""; ssDone = key;
+          tlog("storyskip: " + key + " skipped (" + (now - ssKeyAt) + " ms into the step, text " + (ttLast >= ssKeyAt ? "seen" : "never") + ")");
+        };
+        Interceptor.attach(dsys.method("Update", 0).virtualAddress, { onEnter: function (a) {
+          if (!on("storyskip")) { ssSince = 0; return; }
+          try {
+            var s = a[0], t = s.add(O_TYPE).readS32();
+            if (!isStory(t)) { ssSince = 0; return; }
+            var rp = s.add(O_SKIP).readPointer();
+            if (rp.isNull()) { ssSince = 0; return; }
+            if (O_VAL < 0) O_VAL = new I.Object(rp).class.field("value").offset;
+            if (rp.add(O_VAL).readU8() === 0) { ssSince = 0; ssDone = ""; ssWhy = ""; return; }
+            var now = Date.now();
+            if (!ssSince) ssSince = now;
+            if (now - ssSince < SS_DELAY_MS || now - ssLast < SS_RETRY_MS) return;
+            ssLast = now;
+            attempt(s);
+          } catch (e) { if (ssErrs++ < 5) tlog("! storyskip: " + e); }
+        } });
+        tlog("storyskip: hooks installed");
+      } catch (e) { tlog("! storyskip hooks: " + e); }
+
+      // ---- storychoice
+      try {
+        var SEL_DELAY_MS = 500;
+        var stw = img.class("Command.Dungeon.SelectionTalkWindow"), getDsys = shared(dsys, 1);
+        var selM = stw.methods.filter(function (m) { return /^<SelectionObservable>b__/.test(m.name); })[0];
+        if (!selM) throw new Error("no SelectionTalkWindow.<SelectionObservable> lambda");
+        var selWin = "", selAt = 0;
+        Interceptor.attach(selM.virtualAddress, { onEnter: function (a) { selWin = a[0].toString(); selAt = Date.now(); } });
+        Interceptor.attach(stw.method("Update", 0).virtualAddress, { onEnter: function (a) {
+          if (!selWin || a[0].toString() !== selWin || Date.now() - selAt < SEL_DELAY_MS) return;
+          selWin = "";
+          if (!on("storychoice")) return;
+          try {
+            var d = one(getDsys);
+            if (!d || !isStory(d.handle.add(O_TYPE).readS32())) return;
+            var arr = new I.Object(a[0]).field("_buttonInstances").value;
+            if (!arr || arr.isNull()) return;
+            var ok = [];
+            for (var i = 0; i < arr.length; i++) {
+              var b = arr.get(i);
+              if (!b || b.isNull() || !b.method("get_IsActive", 0).invoke()) continue;
+              if (b.class.name !== "SelectionTalkButton") { tlog("storychoice: choice window has a " + b.class.name + " - left to the player"); return; }
+              var tb = b.method("get_ButtonTarget", 0).invoke();
+              if (!tb || tb.isNull() || tb.method("get_IsLocked", 0).invoke() || !tb.method("get_IsEnabled", 0).invoke()) continue;
+              ok.push(tb);
+            }
+            if (!ok.length) { tlog("storychoice: choice window with no usable choice - left to the player"); return; }
+            var k = Math.floor(Math.random() * ok.length);
+            globalThis.ffecTap(ok[k]);
+            tlog("storychoice: choice " + (k + 1) + " of " + ok.length + " picked at random");
+          } catch (e) { tlog("! storychoice: " + e); }
+        } });
+        tlog("storychoice: hooks installed (" + selM.name + ")");
+      } catch (e) { tlog("! storychoice hooks: " + e); }
+
+      // ---- storyskip: battle dialogue, solo fights only
+      try {
+        var BTALK_FIRST_MS = 60, BTALK_RETRY_MS = 120, BTALK_TRIES = 25, BTALK_ARM_TRIES = 6, BTALK_FAST_MS = 8000;
+        var skc = img.class("Command.Battle.CutsceneSkipperPresenter"), skipper = false;
+        Interceptor.attach(skc.method("Awake").virtualAddress, { onEnter: function () { skipper = true; } });
+        Interceptor.attach(skc.method("OnDestroy").virtualAddress, { onEnter: function () { skipper = false; } });
+        var btm = img.class("Command.Battle.BattleScreenTalkPrinterManager");
+        btm.field("_waitInput");
+        var awakeM = btm.methods.filter(function (m) { return /^<AwakeInternal>b__/.test(m.name) && m.parameterCount === 1; })[0];
+        if (!awakeM) throw new Error("no <AwakeInternal> lambda");
+        var bdc = null, talkM = null;
+        btm.nestedClasses.forEach(function (c) { if (talkM) return; var m = c.methods.filter(function (x) { return x.name === "<TalkAsync>b__1"; })[0]; if (m) { bdc = c; talkM = m; } });
+        if (!talkM) throw new Error("no <TalkAsync>b__1");
+        var solo = function () { return typeof globalThis.ffecRealSolo !== "function" || globalThis.ffecRealSolo(); };
+        var bOn = function () { return on("storyskip") && solo(); };
+        var bmgr = null, bgen = 0, bline = 0;
+        var waiting = function () { var rp = bmgr.field("_waitInput").value; return !rp.isNull() && rp.method("get_Value", 0).invoke(); };
+        var step = function (gen, n, tapped) {
+          setTimeout(function () {
+            I.perform(function () {
+              if (gen !== bgen || !bmgr) return;
+              try {
+                if (!skipper || !bOn()) return;
+                if (!waiting()) {
+                  if (!tapped && n < BTALK_ARM_TRIES) return step(gen, n + 1, false);
+                  if (!tapped) tlog("storyskip: battle dialogue line " + bline + " never waited - nothing sent");
+                  return;
+                }
+                if (n >= BTALK_TRIES) return tlog("storyskip: battle dialogue line " + bline + " still waiting after " + BTALK_TRIES + " tries - left to the player");
+                btalkUntil = Date.now() + BTALK_FAST_MS;
+                awakeM.bind(bmgr).invoke(NULL);
+                if (!tapped && bline <= 3) tlog("storyskip: battle dialogue line " + bline + " waiting - tapped (check " + n + ")");
+                step(gen, n + 1, true);
+              } catch (e) { tlog("! battle dialogue tap: " + e); }
+            }, "main");
+          }, n === 0 ? BTALK_FIRST_MS : BTALK_RETRY_MS);
+        };
+        [["PlayTalkAsync", "mid-battle"], ["PlayTimingTalkAsync", "wave start/end"]].forEach(function (mw) {
+          Interceptor.attach(btm.method(mw[0]).virtualAddress, { onEnter: function (a) {
+            if (!bOn()) return;
+            try { bmgr = new I.Object(a[0]); bline = 0; btalkUntil = Date.now() + BTALK_FAST_MS; tlog("storyskip: battle dialogue (" + mw[1] + ") - advancing by itself"); }
+            catch (e) { tlog("! battle dialogue start: " + e); }
+          } });
+        });
+        Interceptor.attach(talkM.virtualAddress, { onEnter: function (a) {
+          if (!bOn() || !skipper) return;
+          try {
+            if (!bmgr) bmgr = new I.Object(a[0]).field("<>4__this").value;
+            bline++; bgen++; btalkUntil = Date.now() + BTALK_FAST_MS;
+            step(bgen, 0, false);
+          } catch (e) { tlog("! battle dialogue line: " + e); }
+        } });
+        tlog("storyskip: battle dialogue hooks installed (" + awakeM.name + ", " + bdc.name + ")");
+      } catch (e) { tlog("! storyskip battle dialogue hooks: " + e); }
+      tlog("ready (text " + on("text") + ", storyskip " + on("storyskip") + ", storychoice " + on("storychoice") + ")");
+    }, "main");
+  }
+  setTimeout(install, 30000);
+})();
+
+// ---- ffec-story-extras (phone, 11-10): Reunion's Story > Story Battles and Story Screen switches, by class and method
+// name instead of the PC's addresses and byte checks (ffec-story-retry.js, ffec-story-dungeon-speed.js,
+// ffec-story-chapter-names.js, ffec-story-heading.js).
+//  storyretry    "retry" | "quit" | anything else = ask. A story dungeon's GameOverAsync (the DungeonType*Story*Behaviour
+//                classes) arms it for 30 s; the next SimpleModalPresenter set up is the "Retry?" box, and its Retry
+//                (_positiveButton) or Quit (_negativeButton) is tapped (globalThis.ffecTap, story_scenes.js) until it closes.
+//  dungeonspeed  DungeonSystem.EnableChangeMoveSpeed answers true in a story dungeon while the player has the controls
+//                (InputController.get_CharacterControlEnable, fresh within 1 s) and the game's map-change flag is clear,
+//                so the game's Dungeon Movement Speed option applies; its Options window there gets the Dungeon tab.
+//                PC-only bit dropped: the hosts-file check (the phone only plays on our servers).
+//  chapternames  each chapter in the Story screen's chapter dropdown shows "N  ◆  <chapter name>". PC hooks OnDropdownOpen,
+//                which 1.7.1 lacks: renamed after the screen opens, after a chapter change and when the dropdown opens.
+//  storyheading  StorySelectScreenPresenter.get_HeaderTitle: the selected story title's name instead of "Story".
+// Read live from ffec-features.json (cached 1 s), off unless set. Logged as [story].
+(function () {
+  var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
+  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  function tlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [story] " + s + "\n"); f.close(); } catch (e) {} }
+  var fj = {}, fAt = 0;
+  function feat(k) {
+    var t = Date.now();
+    if (t - fAt > 1000) { fAt = t; try { fj = JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) {} }
+    return fj[k];
+  }
+  function on(k) { return feat(k) === true; }
+  function retryChoice() { var v = feat("storyretry"); return v === "retry" || v === "quit" ? v : ""; }
+  function isStory(t) { return t === 1 || t === -2 || t === -3; }
+
+  function install() {
+    var I = globalThis.Il2Cpp;
+    if (!I) { tlog("NOT installed: no Il2Cpp bridge"); return; }
+    I.perform(function () {
+      var img = I.domain.assembly("Assembly-CSharp").image;
+      // classes whose namespace this build's names don't tell us: found once by their short name
+      var WANT = { StorySelectScreenPresenter: 1, SimpleModalPresenter: 1, InputController: 1 }, byName = {}, storyBeh = [];
+      img.classes.forEach(function (c) {
+        if (WANT[c.name] && !byName[c.name]) byName[c.name] = c;
+        if (/^DungeonType.*Story.*Behaviour$/.test(c.name) && c.tryMethod("GameOverAsync")) storyBeh.push(c);
+      });
+      tlog("classes: " + Object.keys(WANT).map(function (k) { return k + "=" + (byName[k] ? byName[k].type.name : "MISSING"); }).join(", ") +
+           "; game over in " + storyBeh.map(function (c) { return c.name; }).join(", "));
+
+      // ---- storyretry
+      try {
+        var SMP = byName.SimpleModalPresenter; if (!SMP) throw new Error("no SimpleModalPresenter");
+        if (!storyBeh.length) throw new Error("no story dungeon GameOverAsync");
+        var ARM_MS = 30000, FIRST_MS = 500, STEP_MS = 250, TRIES = 20, armedAt = 0, armedBy = "", fails = 0;
+        var step = function (p, what, n) {
+          setTimeout(function () {
+            I.perform(function () {
+              try {
+                if (p.method("get_IsClosed").invoke()) { tlog("storyretry: defeated in a story battle - " + what + " pressed"); return; }
+                if (n >= TRIES) { tlog("storyretry: box still open after " + TRIES + " tries - left to the player"); return; }
+                var v = p.field("_simpleModalView").value;
+                if (!v.isNull()) {
+                  var b = v.field(what === "Retry" ? "_positiveButton" : "_negativeButton").value;
+                  if (!b.isNull()) globalThis.ffecTap(b);
+                }
+                step(p, what, n + 1);
+              } catch (e) { if (fails++ < 8) tlog("storyretry: press failed: " + e); }
+            }, "main");
+          }, n === 0 ? FIRST_MS : STEP_MS);
+        };
+        storyBeh.forEach(function (c) {
+          Interceptor.attach(c.method("GameOverAsync").virtualAddress, { onEnter: function () {
+            if (retryChoice()) { armedAt = Date.now(); armedBy = c.name; tlog("storyretry: " + c.name + " game over - armed"); }
+          } });
+        });
+        var setups = SMP.methods.filter(function (m) { return /^Setup(WithSubDescription|WithUpdateColor)?$/.test(m.name) && !m.isStatic; });
+        setups.forEach(function (m) {
+          Interceptor.attach(m.virtualAddress, { onEnter: function (a) {
+            if (!armedAt || Date.now() - armedAt > ARM_MS) return;
+            var c = retryChoice(); if (!c) return;
+            armedAt = 0;
+            try {
+              var p = new I.Object(a[0]), d = "";
+              try { d = new I.String(a[2]).content || ""; } catch (e) {}
+              tlog("storyretry: " + armedBy + " battle lost (box: " + d.replace(/\s+/g, " ").substr(0, 60) + ") -> " + c);
+              step(p, c === "retry" ? "Retry" : "Quit", 0);
+            } catch (e) { if (fails++ < 8) tlog("storyretry: box hook failed: " + e); }
+          } });
+        });
+        tlog("storyretry: hooks installed (" + setups.map(function (m) { return m.name + "/" + m.parameterCount; }).join(", ") + ")");
+      } catch (e) { tlog("! storyretry hooks: " + e); }
+
+      // ---- dungeonspeed
+      var lastStoryAt = 0;
+      try {
+        var dsys = img.class("Command.Dungeon.DungeonSystem");
+        var O_TYPE = dsys.field("<DungeonType>k__BackingField").offset, O_IGN = dsys.field("_ignoreChangeMoveSpeed").offset, O_RPV = -1;
+        var IC = byName.InputController, ctl = false, ctlAt = 0, ctlOk = false;
+        if (IC) {
+          Interceptor.attach(IC.method("get_CharacterControlEnable").virtualAddress, { onLeave: function (r) { ctl = (r.toInt32() & 0xff) !== 0; ctlAt = Date.now(); } });
+          ctlOk = true;
+        } else tlog("dungeonspeed: no InputController - story dungeons stay x1");
+        var NAMES = { "1": "story", "-2": "event story", "-3": "character story" }, lastType = null, lastAt = 0, lastWhy = "", whyLogs = 0;
+        var why = function (w) { if (w === lastWhy) return; lastWhy = w; if (whyLogs++ < 200) tlog("dungeonspeed: " + w); };
+        Interceptor.attach(dsys.method("EnableChangeMoveSpeed").virtualAddress, {
+          onEnter: function (a) { this.s = a[0]; },
+          onLeave: function (r) {
+            var t; try { t = this.s.add(O_TYPE).readS32(); } catch (e) { return; }
+            if (!isStory(t)) return;
+            lastStoryAt = Date.now();
+            if ((r.toInt32() & 0xff) !== 0 || !on("dungeonspeed")) return;
+            try {
+              var ig = this.s.add(O_IGN).readPointer();
+              if (ig.isNull()) return;
+              if (O_RPV < 0) O_RPV = new I.Object(ig).class.field("value").offset;
+              if (ig.add(O_RPV).readU8() !== 0) return why("x1: the game's ignore flag is set (map change)");
+              if (!ctlOk) return why("x1: no controls check");
+              if (!ctl) return why("x1: controls off (scripted scene)");
+              if (Date.now() - ctlAt > 1000) return why("x1: controls answer stale");
+              why("applied");
+              r.replace(ptr(1));
+              var now = Date.now();
+              if (t !== lastType || now - lastAt > 600000) { lastType = t; lastAt = now; tlog("dungeonspeed: " + NAMES[String(t)] + " dungeon: using the Dungeon Movement Speed setting"); }
+            } catch (e) { tlog("dungeonspeed: check failed: " + e); }
+          }
+        });
+        tlog("dungeonspeed: hooks installed");
+      } catch (e) { tlog("! dungeonspeed hooks: " + e); }
+      // the pause menu's Options in a story dungeon (OptionType StoryDungeon 20 / Drama 23) has no Dungeon tab (16): add it
+      try {
+        // (this build's il2cpp library isn't named libil2cpp.so: arrays through the bridge, which finds it itself)
+        var OMP = img.class("Command.OutGame.Option.OptionModalPresenter");
+        var so = OMP.methods.filter(function (m) { return m.name === "SetupOption" && m.parameterCount === 3; })[0];
+        if (!so) throw new Error("no OptionModalPresenter.SetupOption/3");
+        var OSET = so.parameters[0].type.class, O_TYPES = OSET.field("optionContentTypes").offset, ARR_DATA = 0x20, TAB_DUNGEON = 16;
+        Interceptor.attach(so.virtualAddress, { onEnter: function (a) {
+          var ot = a[2].toInt32();
+          if ((ot !== 20 && ot !== 23) || Date.now() - lastStoryAt > 5000 || !on("dungeonspeed")) return;
+          try {
+            var set = a[1]; if (set.isNull()) return;
+            var old = set.add(O_TYPES).readPointer(); if (old.isNull()) return;
+            var oa = new I.Array(old), n = oa.length, types = [];
+            for (var i = 0; i < n; i++) types.push(old.add(ARR_DATA + 4 * i).readS32());
+            if (types.indexOf(TAB_DUNGEON) >= 0) return;
+            var at = types.indexOf(2); if (at < 0) at = types.indexOf(1); at = at < 0 ? types.length : at + 1;
+            types.splice(at, 0, TAB_DUNGEON);
+            var arr = I.array(oa.elementType.class, types.length).handle; if (arr.isNull()) return;
+            for (var j = 0; j < types.length; j++) arr.add(ARR_DATA + 4 * j).writeS32(types[j]);
+            set.add(O_TYPES).writePointer(arr);
+            tlog("dungeonspeed: options (type " + ot + "): tabs " + JSON.stringify(types) + " - Dungeon tab added");
+          } catch (e) { tlog("dungeonspeed: options tab failed: " + e); }
+        } });
+        tlog("dungeonspeed: options tab hook installed (" + OSET.type.name + ")");
+      } catch (e) { tlog("! dungeonspeed options tab: " + e); }
+
+      // ---- chapternames / storyheading
+      var SSP = byName.StorySelectScreenPresenter;
+      var list = function (o) { var out = [], n = o.method("get_Count").invoke(); for (var i = 0; i < n; i++) out.push(o.method("get_Item", 1).invoke(i)); return out; };
+      try {
+        if (!SSP) throw new Error("no StorySelectScreenPresenter");
+        // 1.7.1 has no OnDropdownOpen (PC's hook point): rename when the screen finishes opening, after a chapter
+        // change, and whenever the chapter dropdown (DropdownPresenter) opens or refreshes, using the last screen seen.
+        var SEP ="   <size=60%>◆</size>   ", cfails = 0, clogs = 0, lastSSP = null, busy = false;
+        var DP = SSP.field("_dropdownPresenter").type.class;
+        var rename = function (pp) {
+          if (busy || !pp || pp.isNull() || !on("chapternames")) return;
+          busy = true;
+          try {
+            var p = new I.Object(pp);
+            var sel = p.field("_selectChapterInfo").value; if (sel.isNull()) return;
+            var tid = Number(sel.method("get_StoryTitleId").invoke()), byOrder = {};
+            list(p.field("_chapterInfos").value).forEach(function (c) {
+              if (Number(c.method("get_StoryTitleId").invoke()) !== tid) return;
+              var o = c.method("get_OrderNo").invoke(), nm = c.method("get_StoryChapterName").invoke();
+              if (!nm.isNull() && nm.content) byOrder[o] = o + SEP + nm.content;
+            });
+            var n = 0;
+            list(p.field("_dropdownModels").value).forEach(function (md) {
+              var lab = md.method("get_Label").invoke(), s = lab.isNull() ? "" : lab.content, k = /(\d+)\s*$/.exec(s);
+              if (!k || byOrder[Number(k[1])] === undefined) return;
+              var ol = md.method("get_OptionLabel").invoke(), want = byOrder[Number(k[1])];
+              if (!ol.isNull() && ol.content === want) return;
+              md.method("set_OptionLabel", 1).invoke(I.string(want)); n++;
+            });
+            if (n) { var dp = p.field("_dropdownPresenter").value; if (!dp.isNull() && DP.tryMethod("RefreshOption", 0)) dp.method("RefreshOption").invoke(); }
+            if (n && clogs++ < 5) tlog("chapternames: title " + tid + ": " + n + " labels renamed");
+          } catch (e) { if (cfails++ < 8) tlog("chapternames: rename failed: " + e); } finally { busy = false; }
+        };
+        ["OnEnable", "OnOpenComplete"].forEach(function (mn) {
+          Interceptor.attach(SSP.method(mn).virtualAddress, { onEnter: function (a) { lastSSP = a[0]; this.p = a[0]; },
+                                                              onLeave: function () { rename(this.p); } });
+        });
+        Interceptor.attach(SSP.method("<ChangeChapterAsync>b__8_0").virtualAddress, { onEnter: function (a) { lastSSP = a[0]; this.p = a[0]; },
+                                                                                      onLeave: function () { rename(this.p); } });
+        Interceptor.attach(SSP.method("OnDisable").virtualAddress, { onEnter: function (a) { if (lastSSP && lastSSP.equals(a[0])) lastSSP = null; } });
+        var dhooks = [];
+        DP.methods.forEach(function (m) {
+          // not the getters (get_IsOpen etc. may run every frame)
+          if (!/^(OpenOption|RefreshOption|Setup)$/.test(m.name) || m.virtualAddress.isNull()) return;
+          try { Interceptor.attach(m.virtualAddress, { onEnter: function () { rename(lastSSP); } }); dhooks.push(m.name + "/" + m.parameterCount); } catch (e) {}
+        });
+        tlog("chapternames: hooks installed (" + DP.type.name + ": " + dhooks.join(", ") + ")");
+      } catch (e) { tlog("! chapternames hook: " + e); }
+      try {
+        if (!SSP) throw new Error("no StorySelectScreenPresenter");
+        var hlogs = 0, hfails = 0;
+        // the title's name getter: by name first, else any 0-arg getter ending in TitleName; never one without code (an
+        // interface slot: invoking it is an access violation at 0x0)
+        var nameGetter = function (k) {
+          var ok = function (m) { return m && m.parameterCount === 0 && !m.virtualAddress.isNull(); };
+          for (var c = k; c; c = c.parent) {
+            var m = c.tryMethod("get_StoryTitleName", 0); if (ok(m)) return m;
+            var ms = c.methods.filter(function (x) { return /TitleName$/.test(x.name) && ok(x); }); if (ms.length) return ms[0];
+          }
+          return null;
+        };
+        var getters = {}, others = {};
+        var call = function (o) {
+          var kn = o.class.type.name;
+          if (!(kn in getters)) {
+            getters[kn] = nameGetter(o.class);
+            tlog("storyheading: " + kn + " name getter " + (getters[kn] ? getters[kn].name : "NONE (" + o.class.methods.filter(function (x) { return /Name/.test(x.name); }).map(function (x) { return x.name + "/" + x.parameterCount + (x.virtualAddress.isNull() ? "!" : ""); }).join(", ") + ")"));
+          }
+          if (!getters[kn]) throw new Error("no title name getter on " + kn);
+          return getters[kn].bind(o).invoke();
+        };
+        var lastSSP = null, lastSSPAt = 0;
+        // any of the Story screen's own methods running names its presenter (the heading is read early, before OpenScreenAsync)
+        var seenLogs = 0, watched = 0;
+        SSP.methods.forEach(function (m) {
+          if (m.isStatic || m.virtualAddress.isNull() || m.name === "get_HeaderTitle" || m.isGeneric) return;
+          try {
+            Interceptor.attach(m.virtualAddress, { onEnter: function (a) {
+              try { if (!a[0].isNull() && new I.Object(a[0]).class.handle.equals(SSP.handle)) {
+                if (!lastSSP || !lastSSP.equals(a[0])) { if (seenLogs++ < 4) tlog("storyheading: presenter seen in " + m.name); }
+                lastSSP = a[0]; lastSSPAt = Date.now();
+              } } catch (e) {}
+            } });
+            watched++;
+          } catch (e) {}
+        });
+        Interceptor.attach(SSP.method("get_HeaderTitle").virtualAddress, {
+          onEnter: function (a) { this.p = a[0]; },
+          onLeave: function (ret) {
+            if (this.p.isNull() || !on("storyheading")) return;
+            var step = "presenter";
+            try {
+              // il2cpp folds identical getters: this one can run for other screens too. Only the Story screen's own.
+              // On MuMu (ARM code under x86 translation) the getter's argument isn't the presenter, so a Story screen
+              // that just started opening (OpenScreenAsync, below) stands in, once, within 15 s
+              var po = new I.Object(this.p);
+              if (!po.class.handle.equals(SSP.handle)) {
+                var was = ""; try { was = new I.String(ret).content; } catch (e) {}
+                if (!lastSSP) {
+                  var cn = po.class.type.name;
+                  if (!(cn in others) && Object.keys(others).length < 12) { others[cn] = 1; tlog("storyheading: getter ran for " + cn + " (\"" + was + "\"), no presenter seen yet: skipped"); }
+                  return;
+                }
+                po = new I.Object(lastSSP);
+                if (!po.class.handle.equals(SSP.handle)) { lastSSP = null; return; }
+                if (hlogs < 8) tlog("storyheading: heading was \"" + was + "\", presenter from " + Math.round((Date.now() - lastSSPAt) / 1000) + " s ago");
+              }
+              step = "title field";
+              var t = po.field("_selectStoryTitleInfo").value, nm = null;
+              step = "title name";
+              if (!t.isNull()) { var s = call(t); if (!s.isNull() && s.content) nm = s.content; }
+              if (hlogs++ < 8) tlog("storyheading: selected title " + (t.isNull() ? "NOT SET yet" : "set") + (nm ? ", name \"" + nm + "\"" : ""));
+              if (nm) ret.replace(I.string(nm).handle);
+            } catch (e) { if (hfails++ < 8) tlog("storyheading: failed at " + step + ": " + e); }
+          }
+        });
+        tlog("storyheading: hook installed");
+      } catch (e) { tlog("! storyheading hook: " + e); }
+      tlog("extras ready (storyretry " + (retryChoice() || "ask") + ", dungeonspeed " + on("dungeonspeed") + ", chapternames " + on("chapternames") + ", storyheading " + on("storyheading") + ")");
+    }, "main");
+  }
+  setTimeout(install, 31000);
+})();
+
 // ---- ffec-mods-tab (11-03): a "Mods" tab in the game's own Settings window, its switches the game's own. Each switch
 // writes its key to ffec-features.json (the file every mod here reads; a key that isn't there means on).
 // How (settings probes, 11-03; Command.OutGame.Option): the window's tabs come from the OptionContentType[] handed to
@@ -7282,18 +7832,18 @@ setTimeout(function () {
   function mlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [mods-tab] " + s + "\n"); f.close(); } catch (e) {} }
   var MODS = 100, GAME = 0, TRACKING_AD = -1;
   var ITEMS = [
-    { key: "iconrows", title: "Buff/Debuff Icons", label: "Show all icons",
-      desc: "Every buff and debuff at once, 7 to a row, up to 3 rows, instead of 6 at a time. From the next fight." },
-    { key: "bufftimers", title: "Buff/Debuff Icons", sub: true, label: "Countdown on icons (timers)",
-      desc: "A seconds countdown on each buff, debuff and status icon for its last 9 seconds." },
-    { key: "atbeven", title: "ATB Segments", label: "Even ATB segments",
-      desc: "Extra ATB (from memoria etc.) gets segments as wide as the normal ones; shows up to 10. From the next fight." },
     { key: "lbskip", title: "Animation Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
     { key: "bossskip", title: "Animation Skips", sub: true, label: "Enemy Skill skip button",
       desc: "Solo fights: a skip button on boss skills. Races to the last hit, shows it and its damage, then ends." },
     { key: "turbo", kind: "stepper", title: "Battle Turbo", label: "Battle speed",
       desc: "Solo fights run faster on top of the game's own speed button, from x1 (normal speed) to x3. From the next fight." },
+    { key: "iconrows", title: "Buff/Debuff Icons", label: "Show all icons",
+      desc: "Every buff and debuff at once, 7 to a row, up to 3 rows, instead of 6 at a time. From the next title screen or game start." },
+    { key: "bufftimers", title: "Buff/Debuff Icons", sub: true, label: "Countdown on icons (timers)",
+      desc: "A seconds countdown on each buff, debuff and status icon for its last 9 seconds." },
+    { key: "atbeven", title: "ATB Segments", label: "Even ATB segments",
+      desc: "Extra ATB (from memoria etc.) gets segments as wide as the normal ones; shows up to 10. From the next fight." },
     { key: "drawoutfit", title: "Draw Intro Outfit", label: "Matching outfit + sword", excl: "drawoutfitmix",
       desc: "Draw intros show the swordsman in a random outfit holding that outfit's own sword." },
     { key: "drawoutfitmix", title: "Draw Intro Outfit", sub: true, label: "Random outfit + sword", def: false, excl: "drawoutfit",
@@ -7319,16 +7869,63 @@ setTimeout(function () {
     { key: "fastdl", title: "Downloads", label: "Fast downloads",
       desc: "Up to 32 downloads at once instead of 8 while the game starts up. From the next time the game starts." },
     { key: "maxdamage", title: "Max Damage Challenge", label: "Fight on the phone",
-      desc: "Max Damage Challenge fights run on the phone instead of a battle server (our servers have none)." }
+      desc: "Max Damage Challenge fights run on the phone instead of a battle server (our servers have none)." },
+    { key: "text", title: "Scenes", label: "Faster story text", def: false,
+      desc: "Story text types three times as fast." },
+    { key: "storyskip", title: "Scenes", sub: true, label: "Auto-skip story scenes", def: false,
+      desc: "Story scenes and battle dialogue skip on their own where the game offers SKIP." },
+    { key: "storychoice", title: "Scenes", sub: true, label: "Random story choices", def: false,
+      desc: "A story choice window gets one of its choices picked at random." },
+    // one key, two switches: "storyretry" is "retry", "quit" or "ask" (both off). key=value rows: see isOn / saveItem
+    { key: "storyretry=retry", title: "Story Battles", label: "Lost a story battle: Retry", def: false, excl: "storyretry=quit",
+      desc: "The \"Retry?\" box after losing a story battle answers Retry by itself." },
+    { key: "storyretry=quit", title: "Story Battles", sub: true, label: "Lost a story battle: Quit", def: false, excl: "storyretry=retry",
+      desc: "Or answers Quit. Only one of these two can be on; both off: the game asks as usual." },
+    { key: "dungeonspeed", title: "Story Battles", sub: true, label: "Dungeon speed in story dungeons", def: false,
+      desc: "The game's Dungeon Movement Speed setting works in story dungeons too, while you have the controls." },
+    { key: "chapternames", title: "Story Screen", label: "Show chapter names", def: false,
+      desc: "Chapter names in the Story chapter list." },
+    { key: "storyheading", title: "Story Screen", sub: true, label: "Title name as the Story heading", def: false,
+      desc: "The Story screen's heading shows the title's name (from the next time the screen opens)." }
   ];
-  function readFeat() { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) { return {}; } }
-  function writeFeat(k, v) {
-    var j = readFeat(); if (j[k] === v) return; j[k] = v;
-    try { var f = new File(FF, "w"); f.write(JSON.stringify(j, null, 2)); f.close(); mlog(k + " -> " + v); } catch (e) { mlog("write: " + e); }
+  // the file's keys; {} if it does not exist yet; null if it can't be read right now (never saved over: it would wipe the other keys)
+  function readFeatOrNull() {
+    for (var i = 0; i < 3; i++) {
+      try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) {}
+      try { new File(FF, "r").close(); } catch (e) { return {}; }
+      Thread.sleep(0.02);
+    }
+    return null;
   }
+  function readFeat() { return readFeatOrNull() || {}; }
+  // swapped in whole: every mod re-reads this file while the game runs
+  var RENAME = null;
+  function writeFeat(k, v) {
+    var j = readFeatOrNull();
+    if (j === null) { mlog("NOT saved " + k + " -> " + v + ": could not read the features file"); return false; }
+    if (j[k] === v) return true;
+    j[k] = v;
+    var txt = JSON.stringify(j, null, 2), tmp = FF + ".tab.tmp";
+    try {
+      var f = new File(tmp, "w"); f.write(txt); f.close();
+      if (!RENAME) RENAME = new NativeFunction(Process.getModuleByName("libc.so").getExportByName("rename"), "int", ["pointer", "pointer"]);
+      if (RENAME(Memory.allocUtf8String(tmp), Memory.allocUtf8String(FF)) !== 0) { var g = new File(FF, "w"); g.write(txt); g.close(); mlog("rename failed: written in place"); }
+      mlog(k + " -> " + v);
+      return true;
+    } catch (e) { mlog("write: " + e); return false; }
+  }
+  // the Menu window's buttons; each shows the rows whose title is listed
+  var GROUPS = [
+    { name: "Battle", icon: "img_ui_common_icon_battle_skip", titles: ["Animation Skips", "Battle Turbo", "Buff/Debuff Icons", "ATB Segments", "Max Damage Challenge"] },
+    { name: "Draws", icon: "img_ui_common_icon_gift", titles: ["Draw Intro Outfit", "Draw Intro Swordsman", "Stamp Sheet"] },
+    { name: "Story", icon: "img_ui_common_icon_news", titles: ["Scenes", "Story Battles", "Story Screen"] },
+    { name: "Menus", icon: "img_ui_common_icon_home_bg", titles: ["Notices", "Downloads"] }
+  ];
+  var YELLOW = "img_ui_common_btn_positive_yellow";   // the buttons' background, so the section stands out
+  function inGroup(it, g) { return GROUPS.some(function (x) { return x.name === g && x.titles.indexOf(it.title) >= 0; }); }
   setTimeout(function () { Il2Cpp.perform(function () {
     try {
-      var ACS = Il2Cpp.domain.assembly("Assembly-CSharp").image, CORE = Il2Cpp.domain.assembly("UnityEngine.CoreModule").image;
+      var I = Il2Cpp, ACS = Il2Cpp.domain.assembly("Assembly-CSharp").image, CORE = Il2Cpp.domain.assembly("UnityEngine.CoreModule").image;
       var CT = ACS.class("Command.OutGame.Option.OptionContentType"), V = ACS.class("Command.OutGame.Option.OptionModalView");
       var P = ACS.class("Command.OutGame.Option.OptionModalPresenter"), TAB = ACS.class("Command.OutGame.Option.OptionModalTab");
       var SW = ACS.class("Command.UI.SwitchButton"), UOBJ = CORE.class("UnityEngine.Object"), BEH = CORE.class("UnityEngine.Behaviour");
@@ -7348,22 +7945,25 @@ setTimeout(function () {
         return t;
       }
       function setText(t, s) { if (!t) return; var tm = t.method("get_gameObject").invoke().method("GetComponent", 1).inflate(TMPC).invoke(); if (!tm.isNull()) tm.method("set_text").invoke(Il2Cpp.string(s)); }
-      // types array with MODS added, when it is the Settings window's
-      // (Privacy - TrackingAd, 12 - is left out: the ads it's about are patched out of this build)
+      // the Settings window's types array: only MODS when it was opened from the Menu's Mods section; otherwise the game's
+      // own list (Privacy - TrackingAd, 12 - left out: the ads it's about are patched out of this build)
       function withMods(h) {
         var a = new Il2Cpp.Array(h), n = a.length, base = h.add(0x20), has = false, vals = [];
         for (var i = 0; i < n; i++) { var v = base.add(i * 4).readS32(); if (v === MODS) return null; if (v === GAME) has = true; if (v !== TRACKING_AD) vals.push(v); }
         if (!has) return null;
-        vals.push(MODS);
+        var w = pend && Date.now() - pendAt < 5000 ? pend : null; pend = null;
+        if (!w) w = win;
+        if (w) { win = w; vals = [MODS]; }
+        else if (vals.length === n) return null;
         var b = Il2Cpp.array(CT, vals.length), bb = b.handle.add(0x20);
         for (i = 0; i < vals.length; i++) bb.add(i * 4).writeS32(vals[i]);
         return b;
       }
-      var keep = [], pres = null, page = null, modsOn = false, want = false, wantAt = 0, fixes = 0, ours = {}, switches = {};
+      var keep = [], pres = null, page = null, modsOn = false, want = false, wantAt = 0, fixes = 0, ours = {}, switches = {}, syncing = false, pend = null, pendAt = 0, win = null, titled = false;
       ["SetupOptionView", "RefreshOptionView"].forEach(function (mn) {
         Interceptor.attach(V.method(mn).virtualAddress, { onEnter: function (a) {
           try { var b = withMods(a[1]); if (b) { keep.push(b); if (keep.length > 8) keep.shift(); a[1] = b.handle; } } catch (e) { mlog(mn + ": " + e); }
-          if (mn === "SetupOptionView") { modsOn = false; want = false; page = null; pending = {}; }
+          if (mn === "SetupOptionView") { modsOn = false; want = false; page = null; }
           mlog(mn + " start");
         }, onLeave: function () { mlog(mn + " done"); } });
       });
@@ -7372,24 +7972,33 @@ setTimeout(function () {
       var tabAddr = TAB.method("SetText").virtualAddress, tabOrig = new NativeFunction(tabAddr, "void", ["pointer", "int", "pointer"]);
       Interceptor.replace(tabAddr, new NativeCallback(function (self, type, mi) {
         if (type !== MODS) { tabOrig(self, type, mi); return; }
-        try { new Il2Cpp.Object(self).field("_text").value.method("set_text").invoke(Il2Cpp.string("Mods")); mlog("tab added"); } catch (e) { mlog("tab text: " + e); }
+        try { new Il2Cpp.Object(self).field("_text").value.method("set_text").invoke(Il2Cpp.string(win || "Mods")); mlog("tab added"); } catch (e) { mlog("tab text: " + e); }
       }, "void", ["pointer", "int", "pointer"]));
       Interceptor.attach(V.method("SetupOptionContentView").virtualAddress, { onEnter: function (a) {
-        var mc = new Il2Cpp.Object(a[1]); if (mc.class.name === "OptionMainContentGame") { var pg = mc.method("get_transform").invoke(); if (!page || !pg.handle.equals(page.handle)) mlog("game page " + pg.handle); page = pg; }
+        var mc = new Il2Cpp.Object(a[1]); if (mc.class.name === "OptionMainContentGame") { var pg = mc.method("get_transform").invoke(); if (!page || !pg.handle.equals(page.handle)) mlog("game page " + pg.handle); page = pg; this.gp = true; }
+      }, onLeave: function () {
+        // swapped as soon as the game has set the page up, before it is drawn (else the game's own page flashes)
+        if (this.gp && want) try { show(true); } catch (e) { mlog("show early: " + e); }
       } });
       Interceptor.attach(P.method("SendLogAsync", 3).virtualAddress, { onEnter: function (a) { if (a[3].toInt32() === MODS) a[3] = ptr(GAME); } });
       Interceptor.attach(P.method("ActivateContentAsync").virtualAddress, { onEnter: function (a) {
-        var type = a[2].toInt32(), mods = type === MODS; mlog("activate " + type);
+        var type = a[2].toInt32(), mods = type === MODS || (win !== null && type === GAME); mlog("activate " + type + (win ? " (" + win + ")" : ""));
         pres = new Il2Cpp.Object(a[0]);
+        if (win && !titled) setTimeout(function () { Il2Cpp.perform(function () { try { retitle(); } catch (e) { mlog("title: " + e); } }, "main"); }, 60);
         if (mods) a[2] = ptr(GAME);
         want = mods; wantAt = Date.now();
         // back to Game: its sections come back now; to another tab: once that tab is on screen (no flash of Game)
         if (mods || type === GAME) { try { show(mods); } catch (e) { mlog("show: " + (e.stack || e)); } }
         else setTimeout(function () { Il2Cpp.perform(function () { if (!want && pres) try { show(false); } catch (e) { mlog("show: " + e); } }, "main"); }, 400);
+      }, onLeave: function () {
+        // the page is switched on inside this call: swapped here, before it is drawn
+        if (want && !modsOn) try { show(true, true); if (modsOn) mlog("swapped at activate"); } catch (e) { mlog("show at activate: " + e); }
       } });
+      // and if it was still not there: tried each frame until it is
+      setInterval(function () { if (want && !modsOn && pres) Il2Cpp.perform(function () { if (want && !modsOn) try { show(true, true); } catch (e) {} }, "main"); }, 33);
       // the window closing (or gone): nothing of it is touched again
       ["ModalWillCloseAsync", "OnDestroyInternal"].forEach(function (mn) {
-        Interceptor.attach(P.method(mn).virtualAddress, { onEnter: function () { if (pres || want) mlog("window closing"); if (want) try { leaving("close"); } catch (e) { mlog("leaving: " + e); } want = false; modsOn = false; pres = null; page = null; ours = {}; switches = {}; } });
+        Interceptor.attach(P.method(mn).virtualAddress, { onEnter: function () { if (pres || want) mlog("window closing"); want = false; win = null; titled = false; modsOn = false; pres = null; page = null; ours = {}; switches = {}; } });
       });
       // a tab change hands the presenter (new tab, previous tab); leaving MODS, the previous tab is reported as Game, the
       // page that was really shown - the game has nothing of its own for MODS to put away (it threw: tabs stuck, a crash)
@@ -7397,30 +8006,13 @@ setTimeout(function () {
       Interceptor.attach(V.method("<SetupOptionView>b__11_0").virtualAddress, { onEnter: function (a) {
         var to = a[1].and(0xffffffff).toInt32(), from = a[1].shr(32).toInt32();   // (new tab, previous tab)
         if (chLogs++ < 6) mlog("tab change " + from + " -> " + to);
-        if (from === MODS) { a[1] = ptr(GAME).shl(32).or(to); if (to !== MODS) try { leaving("tab"); } catch (e) { mlog("leaving: " + e); } }
+        if (from === MODS) { a[1] = ptr(GAME).shl(32).or(to); }
       } });
       // the Game page is shown for MODS, and with it the game selects the Game tab: while Mods is the tab, Mods is selected
       var LC = ACS.class("Command.OutGame.Option.OptionLeftContent"), selLogs = 0;
       Interceptor.attach(LC.method("Select").virtualAddress, { onEnter: function (a) {
         if (want && a[1].toInt32() === GAME) { a[1] = ptr(MODS); if (selLogs++ < 3) mlog("tab highlight -> Mods"); }
       } });
-      // the game's own yellow "*Changing this setting will return you to the title screen." (under Graphic Settings):
-      // its colour is copied from that text on the page, put on its own line under a restart-only switch's description
-      var NOTE = "*Changing this setting will return you to the title screen.", noteHex = null;
-      function noteColor(pg) {
-        if (noteHex) return noteHex;
-        try {
-          var ts = pg.method("GetComponentsInChildren", 2).inflate(TMPC).invoke(true);
-          for (var i = 0; i < ts.length; i++) {
-            var tx = ts.get(i).method("get_text").invoke(); if (tx.isNull() || tx.content.indexOf("*") !== 0) continue;
-            var c = ts.get(i).method("get_color").invoke(), h = "#";
-            ["r", "g", "b"].forEach(function (f) { var v = Math.round(Math.max(0, Math.min(1, c.field(f).value)) * 255); h += (v < 16 ? "0" : "") + v.toString(16); });
-            mlog("note colour " + h + " (from " + JSON.stringify(tx.content) + ")");
-            return (noteHex = h);
-          }
-        } catch (e) { mlog("note colour: " + e); }
-        return "#e8e070";
-      }
       // 11-04 (tester: rows under one heading, like the Battle page): a sub row's section has no title bar and is made
       // shorter by the title bar's room (bar + gap = the text block's offset); the text block moves up to the top and the
       // switch keeps its place beside it (both re-placed by local position, whatever their anchors).
@@ -7497,11 +8089,11 @@ setTimeout(function () {
         if (gapLogs++ < 2) mlog("gaps: " + ch.map(function (x) { return x.k + " " + Math.round(x.gap) + "->" + Math.round(refGap); }).join(", "));
       }
       function build(pg) {
-        var key = pg.handle.toString(); if (ours[key]) return ours[key];
+        var key = pg.handle.toString() + "|" + win; if (ours[key]) return ours[key];
         var tpl = child(pg, "pfb_out_game_option_section_weapon"); if (!tpl) { mlog("no section to copy"); return null; }
         try { measureRef(pg); } catch (e) { mlog("gaps ref: " + e); }
         var list = [];
-        ITEMS.forEach(function (it) {
+        ITEMS.filter(function (it) { return !win || inGroup(it, win); }).forEach(function (it) {
           if (it.kind === "stepper") {
             var ms = null; try { ms = makeStepper(pg, it); } catch (e) { mlog("stepper " + it.key + ": " + (e.stack || e)); }
             if (!ms) return;
@@ -7517,7 +8109,7 @@ setTimeout(function () {
           setText(child(t, "pfb_out_game_option_parts_section_title/BackGround/TitleText"), it.title);
           if (it.sub) try { subRow(c, t); } catch (e) { mlog("sub row " + it.key + ": " + e); }
           setText(child(t, "pfb_out_game_option_parts_section_content/Content/pfb_out_game_title_label_b/TitleText"), it.label);
-          setText(child(t, "pfb_out_game_option_parts_section_content/Content/SectionDescription"), it.desc + (it.restart ? NL + "<color=" + noteColor(pg) + ">" + NOTE + "</color>" : ""));
+          setText(child(t, "pfb_out_game_option_parts_section_content/Content/SectionDescription"), it.desc);
           var swT = child(t, "pfb_out_game_toggle_switch_button"), sw = swT.method("get_gameObject").invoke().method("GetComponent", 1).inflate(SW).invoke();
           switches[sw.handle.toString()] = it.key;
           list.push({ go: c, sw: sw, it: it });
@@ -7532,7 +8124,17 @@ setTimeout(function () {
         return !!UOLI(o.handle, NULL);
       }
       // a switch's saved state: on unless false, or for one marked def: false, off unless true
-      function isOn(j, it) { return it.def === false ? j[it.key] === true : j[it.key] !== false; }
+      function isOn(j, it) {
+        var kv = it.key.split("="); if (kv.length === 2) return j[kv[0]] === kv[1];   // a key=value row: on while the key holds that value
+        return it.def === false ? j[it.key] === true : j[it.key] !== false;
+      }
+      // a switch flipped: a key=value row writes its value when on, and "ask" when off (only if it still held its value)
+      function saveItem(k, v) {
+        var kv = k.split("="); if (kv.length !== 2) return writeFeat(k, v);
+        if (v) return writeFeat(kv[0], kv[1]);
+        if (readFeat()[kv[0]] === kv[1]) return writeFeat(kv[0], "ask");
+        return true;
+      }
       function syncSwitches(o) {
         var j = readFeat();
         o.list.forEach(function (x) { if (!x.sw) return; try { x.sw.method("SetState", 2).invoke(isOn(j, x.it), false); } catch (e) { mlog("state: " + e); } });
@@ -7558,7 +8160,7 @@ setTimeout(function () {
       function comps(t) { try { var a = t.method("GetComponents", 1).invoke(CORE.class("UnityEngine.Component").type.object); var out = []; for (var i = 0; i < a.length; i++) out.push(a.get(i).class.name); return out.join("+"); } catch (e) { return "?"; } }
       function fitContent() {
         if (!page || !alive(page)) return;
-        try { var oo = ours[page.handle.toString()]; if (oo) { evenGaps(oo); } } catch (e) { mlog("gaps: " + e); }
+        try { var oo = ours[page.handle.toString() + "|" + win]; if (oo) { evenGaps(oo); } } catch (e) { mlog("gaps: " + e); }
         if (!UIM) UIM = Il2Cpp.domain.assembly("UnityEngine.UI").image;
         var SR = UIM.class("UnityEngine.UI.ScrollRect"), LR = UIM.class("UnityEngine.UI.LayoutRebuilder");
         var chain = [], content = null, sr = null;
@@ -7580,8 +8182,22 @@ setTimeout(function () {
         }
         // 11-04 (tester: with 10 switches the last one springs back again): the children alone miss the gaps between
         // them (the page's layout spacing / padding), so the page's own laid-out height counts too
-        need = Math.max(need, rectH(page));
         var have = rectH(content);
+        // in a Menu group window the content keeps the hidden game page's height: cut to our rows (never shorter than the view)
+        if (win !== null && need > 0) {
+          var vp = 0; try { vp = rectH(content.method("get_parent").invoke()); } catch (e) {}
+          var want2 = Math.max(need + 10, vp);
+          if (have > want2 + 1) {
+            var sd0 = content.method("get_sizeDelta").invoke(), y0 = sd0.field("y").value;
+            if (!grown) grown = { content: content, y: y0 };
+            sd0.field("y").value = y0 - (have - want2); content.method("set_sizeDelta").invoke(sd0);
+            mlog("fit: content " + Math.round(have) + " -> " + Math.round(rectH(content)) + " (rows " + Math.round(need) + ", view " + Math.round(vp) + ")");
+            try { if (sr) sr.method("StopMovement").invoke(); var ap0 = content.method("get_anchoredPosition").invoke(); ap0.field("y").value = 0; content.method("set_anchoredPosition").invoke(ap0); } catch (e) { mlog("top: " + e); }
+            return;
+          }
+        }
+        // the children alone miss the gaps between them (the page's layout spacing / padding), so the page's own height counts too
+        need = Math.max(need, rectH(page));
         if (need > 0 && have < need + 40) {
           var sd = content.method("get_sizeDelta").invoke(), y = sd.field("y").value;
           if (!grown) grown = { content: content, y: y };
@@ -7590,8 +8206,6 @@ setTimeout(function () {
           mlog("fit: content " + Math.round(have) + " -> " + Math.round(rectH(content)) + " (sections " + Math.round(need) + ")");
         } else if (fitLogs < 4) mlog("fit: content " + Math.round(have) + ", sections " + Math.round(need) + " - fits");
       }
-      // PROBE 11-04 (tester: Battle Turbo as a slider): a UnityEngine.UI.Slider anywhere in the Settings window (inactive
-      // pages too), its section on its page, and that section's parts and their components - to copy for a slider row.
       var sliderFound = true, sliderTries = 0, NSK = null, NS_SETUP = null, steppers = {}, volTpl = null;
       function fmtX(c) { return "x" + (c / 100).toFixed(2); }
       function stepperShow(st) {
@@ -7667,16 +8281,11 @@ setTimeout(function () {
         } catch (e) { mlog("stepper: events " + e); }
         stepperShow({ h: st.handle, it: it });
         try { mlog("stepper: count-up off " + st.field("_isDisableCountUp").value + ", slider interactable " + st.field("_slider").value.method("get_interactable").invoke()); } catch (e) {}
-        try { mlog("stepper: numbers " + globalThis.ffecStepperNums(st)); } catch (e) {}
         mlog("stepper: " + it.key + " row made, x" + (cur / 100) + ", slider " + st.field("_slider").value.method("get_minValue").invoke() + ".." + st.field("_slider").value.method("get_maxValue").invoke());
         return { c: c, t: t, st: st };
       }
-      // PROBE 11-04 (turbo slider, part 2): the Sound tab's stepper (Command.UI.NumericStepper?) - its fields and methods;
-      // the Sound page's class; where the window keeps its pages' prefabs (fields holding GameObjects / components)
       try {
-        var desc = function (k) { if (!k) return "missing"; var f = [], m = []; for (var c = k; c && c.name !== "Object" && c.name !== "MonoBehaviour"; c = c.parent) { c.fields.forEach(function (x) { f.push((x.isStatic ? "static " : "") + x.name + ":" + x.type.name); }); c.methods.forEach(function (x) { m.push(x.name + "(" + x.parameters.map(function (p) { return p.type.name; }).join(",") + ")"); }); } return k.namespace + "." + k.name + " fields " + f.join(", ") + " | methods " + m.join(", "); };
-        var ns = null; Il2Cpp.domain.assemblies.forEach(function (as) { if (!ns) { var k = as.image.tryClass("Command.UI.NumericStepper"); if (k) { ns = k; mlog("PROBE stepper in " + as.name); } } });
-        mlog("PROBE stepper: " + desc(ns));
+        var ns = null; Il2Cpp.domain.assemblies.forEach(function (as) { if (!ns) { var k = as.image.tryClass("Command.UI.NumericStepper"); if (k) { ns = k; mlog("stepper class in " + as.name); } } });
         // 11-04 (tester: Battle Turbo as a slider): the Sound tab's volume row (title, name, description, the game's
         // stepper: - / + buttons and a slider) copied from the Sound page's prefab, its mute button hidden. The Sound tab
         // sets its stepper up as Setup(true, current 100, max 100, min 0, step 5, no limit, ...); here: percent, 100..300
@@ -7685,15 +8294,6 @@ setTimeout(function () {
         var nsSetup = ns.methods.filter(function (m) { return m.name === "Setup" && m.parameterCount === 9; })[0];
         NS_SETUP = new NativeFunction(nsSetup.virtualAddress, "void", ["pointer", "bool", "int64", "int64", "int64", "int64", "int64", "int64", "bool", "int", "bool", "pointer"]);
         NS_SETUP.mi = nsSetup.handle;
-        // 11-04 (tester: still can't adjust it): what the stepper does when pressed / dragged, and its numbers
-        var nsF = function (o) { return ["_maxCount", "_minCount", "_stepCount", "_selectableMaxCount", "_fixedValue", "_internalMaxCount", "_internalMinCount", "_internalSelectableMaxCount", "_isDisableCountUp"].map(function (n) { try { return n.replace(/^_/, "") + "=" + o.field(n).value; } catch (e) { return n + "=?"; } }).join(" ") + " cur=" + o.method("get_CurrentSelectedCount").invoke(); };
-        globalThis.ffecStepperNums = nsF;
-        var nsLogs = 0;
-        ns.methods.forEach(function (m) {
-          if (!/^(ChangeCount|SetCount|SetSelectedCount|LongTapLoopAction|<SetupEvent>b__49_\d)$/.test(m.name) || m.virtualAddress.isNull()) return;
-          Interceptor.attach(m.virtualAddress, { onEnter: function (a) { this.k = steppers[a[0].toString()] ? a[0] : null; if (this.k && nsLogs < 12) { nsLogs++; mlog("stepper: " + m.name + "(" + a[1].toString() + (m.parameterCount > 1 ? ", " + a[2].toString() : "") + ")"); } },
-            onLeave: function () { if (this.k && nsLogs < 12) { nsLogs++; try { mlog("stepper: after " + m.name + ": " + nsF(new Il2Cpp.Object(this.k))); } catch (e) {} } } });
-        });
         Interceptor.attach(ns.method("RefreshView").virtualAddress, { onLeave: function () {
           if (!this.st) return;
           var st = this.st; stepperShow(st);
@@ -7701,31 +8301,7 @@ setTimeout(function () {
           // settled (next frame), from the stepper's public count
           setTimeout(function () { Il2Cpp.perform(function () { try { st.late = true; stepperShow(st); } catch (e) {} }, "main"); }, 60);
         }, onEnter: function (a) { var k = a[0].toString(); this.st = steppers[k] ? { h: a[0], it: steppers[k] } : null; } });
-      } catch (e) { mlog("PROBE stepper: " + e); }
-      function probeSlider() {
-        if (sliderFound || sliderTries++ > 6 || !pres || !alive(pres)) return;
-        var view = pres.field("_view").value; if (!alive(view)) return;
-        var SL = Il2Cpp.domain.assembly("UnityEngine.UI").image.class("UnityEngine.UI.Slider");
-        var a = view.method("GetComponentsInChildren", 2).overload("System.Type", "System.Boolean").invoke(SL.type.object, true);
-        mlog("slider probe: " + a.length + " sliders in the Settings window");
-        if (!a.length) return;
-        sliderFound = true;
-        var tree = function (t, d, out) {
-          out.push(new Array(d + 1).join("  ") + nm(t) + " [" + comps(t) + "]" + (function () { try { var tm = t.method("get_gameObject").invoke().method("GetComponent", 1).inflate(TMPC).invoke(); return tm.isNull() ? "" : " \"" + tm.method("get_text").invoke().content + "\""; } catch (e) { return ""; } })());
-          if (d < 6) for (var c = 0, n = t.method("get_childCount").invoke(); c < n; c++) tree(t.method("GetChild", 1).invoke(c), d + 1, out);
-          return out;
-        };
-        for (var i = 0; i < a.length && i < 3; i++) {
-          var s = a.get(i), t = s.method("get_transform").invoke(), path = [];
-          for (var p = t; p && !p.isNull() && path.length < 10; p = p.method("get_parent").invoke()) path.unshift(nm(p));
-          mlog("slider " + i + ": " + path.join(" / ") + " min " + s.method("get_minValue").invoke() + " max " + s.method("get_maxValue").invoke() + " value " + s.method("get_value").invoke() + " whole " + s.method("get_wholeNumbers").invoke());
-          if (i === 0) {
-            var sec = t, up = t; for (var k = 0; k < 8 && up && !up.isNull(); k++) { if (/^pfb_out_game_option_section/.test(nm(up))) { sec = up; break; } up = up.method("get_parent").invoke(); }
-            if (sec === t) { sec = t.method("get_parent").invoke().method("get_parent").invoke(); }
-            mlog("slider 0 section " + nm(sec) + ":" + NL + tree(sec, 0, []).join(NL));
-          }
-        }
-      }
+      } catch (e) { mlog("stepper class: " + e); }
       function show(mods, quiet) {
         if (!mods) {   // every page that has the Mods rows on gets its own sections back
           Object.keys(ours).forEach(function (k) {
@@ -7764,24 +8340,14 @@ setTimeout(function () {
       }
       // the game may turn the page's sections back on (its in-animation, a fresh page): while Mods is the tab, keep it so
       setInterval(function () { if (want && pres) Il2Cpp.perform(function () { if (!want || !pres) return; try { show(true, true); } catch (e) { if (fixes++ < 10) mlog("keep: " + e); } }, "main"); }, 250);
-      // Restart-only switches (11-03, tester): flips on the Mods tab are only noted (pending); leaving the tab - another
-      // tab, or closing the window - asks once, with the game's own "Update Preferences" dialog, as the graphics setting
-      // does (Command.UI.SimpleModalPresenter: Setup(title, text, OK, Cancel), made by ModalManager.Create<T>("modal_container", 2) - the game's own arguments: one layer over the window, run by
-      // RunAsync; OK is <OnActionAsync>b__21_7). OK saves them all and goes back to the title screen the way the graphics
-      // setting does (OptionMainContentGame.OnUpdateQualityLevel - the quality is unchanged; with the window gone,
-      // DateChangeUtility.ChangeTitleSceneBehaviour); the mods take it from there. Cancel drops them (the switches show the
-      // saved state next time).
-      var SMP = ACS.class("Command.UI.SimpleModalPresenter"), MMC = ACS.class("Command.UI.ModalManager");
-      var CREATE = MMC.methods.filter(function (m) { return m.name === "Create" && m.parameterCount === 2; })[0].inflate(SMP);
-      var RUN = null, ask = null, pending = {}, syncing = false, NL = String.fromCharCode(10), lastMM = null, lastG = null, lastHolds = null;
       Interceptor.attach(SW.method("<Start>b__22_0").virtualAddress, { onEnter: function (a) {
         var k = switches[a[0].toString()]; if (!k || !modsOn || syncing) return;
         var it = ITEMS.filter(function (x) { return x.key === k; })[0];
-        var v = (a[1].toInt32() & 1) === 1, cur = isOn(readFeat(), it);
+        var v = (a[1].toInt32() & 1) === 1;
         // 11-04: pairs of switches that can't both be on (draw outfit matching / mixed): turning one on turns the other off
         if (v && it.excl) {
           var others = (typeof it.excl === "string" ? [it.excl] : it.excl).filter(function (x) { return x !== k; });
-          others.forEach(function (x) { writeFeat(x, false); });
+          others.forEach(function (x) { saveItem(x, false); });
           var me = a[0].toString();
           Object.keys(ours).forEach(function (pk) { ours[pk].list.forEach(function (x) {
             if (others.indexOf(x.it.key) < 0 || !x.sw) return;
@@ -7789,63 +8355,183 @@ setTimeout(function () {
           }); });
           mlog(k + " on - " + others.join(", ") + " turned off");
         }
-        if (!it.restart) { writeFeat(k, v); return; }   // display only: now
-        if (v === cur) delete pending[k]; else pending[k] = v;
-        mlog("pending: " + JSON.stringify(pending));
+        saveItem(k, v);
       } });
-      function gamePageComp() { var go = page && alive(page) ? page.method("get_gameObject").invoke() : null; var c = go ? go.method("GetComponent", 1).inflate(GPC).invoke() : null; return c && !c.isNull() ? c : null; }
-      // leaving Mods (tab change or window closing): the modal manager is taken now, while the page is still there
-      function leaving(why) {
-        if (ask || !Object.keys(pending).length) { pending = {}; return; }
-        var g = gamePageComp(); if (g) {
-          // kept past the window's end (the prompt, the way back to the title screen): held, so not collected and reused
-          (lastHolds || []).forEach(function (h) { try { h.free(); } catch (e) {} }); lastHolds = [];
-          lastG = g; lastHolds.push(g.ref(false)); try { lastMM = g.field("_modalManager").value; lastHolds.push(lastMM.ref(false)); } catch (e) {}
-        }
-        ask = { ch: pending, at: Date.now() }; pending = {};
-        mlog("leaving Mods (" + why + "): asking about " + JSON.stringify(ask.ch));
-        Il2Cpp.perform(function () { try { openAsk(); } catch (e) { mlog("dialog: " + (e.stack || e)); ask = null; } }, "main");   // next frame, no wait
-      }
-      function sortOf(m) { try { return m.method("GetSortingOrder").invoke(); } catch (e) { return "?"; } }
-      function openAsk() {
-        var mm = lastMM; if (!alive(mm)) { mlog("dialog: no modal manager"); ask = null; return; }
-        var d = CREATE.bind(mm).invoke(Il2Cpp.string("modal_container"), 2); if (!alive(d)) { mlog("dialog: not made"); ask = null; return; }
-        ask.d = d;
-        d.method("Setup", 4).invoke(Il2Cpp.string("Update Preferences"), Il2Cpp.string("Settings have been changed." + NL + "You will be returned to the title screen." + NL + "Proceed?"), Il2Cpp.string("OK"), Il2Cpp.string("Cancel"));
-        if (!RUN) { var rm = d.method("RunAsync", 3); RUN = new NativeFunction(rm.virtualAddress, ["pointer", "pointer"], ["pointer", "pointer", "bool", "pointer", "pointer"]); RUN.mi = rm.handle; }
-        RUN(d.handle, NULL, 0, NULL, RUN.mi);
-        mlog("dialog open (sort " + sortOf(d) + ")");
-      }
-      function toTitle() {
-        var g = gamePageComp() || lastG;
-        if (g && alive(g)) {
-          var ot = pres && alive(pres) ? pres.handle.add(P.field("_initialOptionType").offset).readS32() : 10;
-          mlog("back to the title screen (option type " + ot + ")"); g.method("OnUpdateQualityLevel", 1).invoke(ot); return;
-        }
-        var DCU = ACS.tryClass("Command.DateChangeUtility");
-        if (DCU) { mlog("back to the title screen (window gone)"); DCU.method("ChangeTitleSceneBehaviour").invoke(); }
-        else mlog("no way back to the title screen: takes effect next start");
-      }
-      SMP.methods.forEach(function (m) {
-        if (!/^<OnActionAsync>b__21_([1-9]|1[0-9])$/.test(m.name) || m.virtualAddress.isNull()) return;
-        Interceptor.attach(m.virtualAddress, { onEnter: function (a) {
-          if (!ask || !ask.d || !a[0].equals(ask.d.handle)) return;
-          var ok = m.name === "<OnActionAsync>b__21_7", job = ask; ask = null;
-          mlog("dialog: " + (ok ? "OK" : "cancel (" + m.name + ")"));
-          setTimeout(function () { Il2Cpp.perform(function () {
-            if (!ok) { var o = page && ours[page.handle.toString()]; if (o && modsOn) { syncing = true; try { syncSwitches(o); } catch (e) {} syncing = false; } return; }
-            Object.keys(job.ch).forEach(function (k) { writeFeat(k, job.ch[k]); });
-            try { toTitle(); } catch (e) { mlog("title: " + (e.stack || e)); }
-          }, "main"); }, 50);
-        } });
-      });
       // a real title screen: TitleSceneBehaviour's own SetupEvent (11-03: Awake is the base scene class's, run by every
       // scene - it fired on each return to Home). Restart-only switches take effect from here (globalThis.ffecTitleGen).
       try {
         var TS = ACS.class("Command.TitleSceneBehaviour"), tsm = TS.methods.filter(function (x) { return x.name === "SetupEvent"; })[0];
         Interceptor.attach(tsm.virtualAddress, { onEnter: function () { globalThis.ffecTitleGen = (globalThis.ffecTitleGen || 0) + 1; mlog("title screen (" + tsm.class.name + "." + tsm.name + ")"); } });
       } catch (e) { mlog("title hook: " + e); }
+      // ---- the window's "Settings" title says the group instead
+      function retitle() {
+        if (titled || !win || !pres || !alive(pres)) return;
+        var arr = pres.method("get_gameObject").invoke().method("GetComponentsInChildren", 2).invoke(TMPC.type.object, true);
+        for (var i = 0; i < arr.length; i++) {
+          var t = arr.get(i), s = t.method("get_text").invoke().content;
+          if (s !== "Settings" && s !== "設定") continue;
+          if (ADAPTER) { var ad = t.method("get_gameObject").invoke().method("GetComponent", 1).inflate(ADAPTER).invoke(); if (!ad.isNull()) ad.method("set_enabled").invoke(false); }
+          t.method("set_text").invoke(I.string("Reunion Mods: " + win)); titled = true; mlog("title -> Reunion Mods: " + win); return;
+        }
+        mlog("title: no \"Settings\" text found");
+      }
+      // ---- the Menu window's Mods section (from the PC's mods-tab.js): a copy of its Missions section at the top, one
+      // button per group. A button remembers the group and raises the Menu's own Settings button event.
+      var MV = ACS.class("Command.OutGame.GlobalMenuModalView"), STB = ACS.class("Command.UI.SingleTapButton"), BTB = ACS.tryClass("Command.OutGame.Home.BadgeTintButton");
+      var FOT = UOBJ.methods.filter(function (m) { return m.name === "FindObjectsOfType" && m.parameterCount === 1 && !m.isGeneric && m.parameters[0].type.name === "System.Type"; })[0];
+      var DESTROY = UOBJ.methods.filter(function (m) { return m.name === "Destroy" && m.parameterCount === 1; })[0];
+      var CONTENT = "pfb_out_game_design_modal/pfb_out_game_layout_base_modal/Layout/ContentArea/pfb_out_game_parts_scroll_view/ScrollView/Viewport/Content";
+      var UIIMG = I.domain.assembly("UnityEngine.UI").image;
+      var menuBtns = {}, menuLogs = 0, lastTap = 0, menuGroup = null;
+      function inKids(go, k) { return go.method("GetComponentsInChildren", 2).invoke(k.type.object, true); }
+      function menuView() { var f = FOT.invoke(MV.type.object); return f && f.length ? f.get(0) : null; }
+      function gridPrefH(grid) {
+        UIIMG.class("UnityEngine.UI.LayoutRebuilder").method("ForceRebuildLayoutImmediate").invoke(grid);
+        var g = grid.method("get_gameObject").invoke().method("GetComponent", 1).inflate(UIIMG.class("UnityEngine.UI.GridLayoutGroup")).invoke();
+        return g.isNull() ? -1 : g.method("get_preferredHeight").invoke();
+      }
+      // the section still says what we set (the Menu's own setup can rewrite a section added too early)
+      function menuOk(gt) {
+        try {
+          var tms = inKids(gt.method("GetChild", 1).invoke(0).method("get_gameObject").invoke(), TMPC);
+          if (!tms.length || tms.get(0).method("get_text").invoke().content !== "Reunion Mods") return false;
+          var t2 = inKids(gt.method("GetChild", 1).invoke(1).method("get_gameObject").invoke(), TMPC);
+          for (var i = 0; i < t2.length; i++) if (t2.get(i).method("get_text").invoke().content === GROUPS[0].name) return true;
+          return false;
+        } catch (e) { return true; }
+      }
+      function addMenu(v0) {
+        var v = v0 || menuView(); if (!v) return false;
+        var content = child(v.method("get_transform").invoke(), CONTENT);
+        if (!content) { mlog("menu: no Content"); return true; }
+        var old = child(content, "ffec-mods-group");
+        if (old) {
+          if (menuGroup && old.handle.equals(menuGroup.handle) && menuOk(old)) return true;
+          var og = old.method("get_gameObject").invoke(); og.method("SetActive", 1).invoke(false); og.method("set_name").invoke(I.string("ffec-mods-group-old")); DESTROY.invoke(og);
+          mlog("menu: replaced a section the Menu had rewritten");
+        }
+        var tpl = child(content, "pfb_out_game_modal_global_menu_group_mission") || content.method("GetChild", 1).invoke(0);
+        var h0 = rectH(tpl), p0 = -1; try { p0 = gridPrefH(tpl.method("GetChild", 1).invoke(1)); } catch (e) {}
+        var g = INST.invoke(tpl.method("get_gameObject").invoke(), content), gt = g.method("get_transform").invoke();
+        g.method("set_name").invoke(I.string("ffec-mods-group")); menuGroup = gt;
+        gt.method("SetSiblingIndex", 1).invoke(0);
+        if (ADAPTER) { var ad = inKids(g, ADAPTER); for (var i = 0; i < ad.length; i++) ad.get(i).method("set_enabled").invoke(false); }
+        var tms = inKids(gt.method("GetChild", 1).invoke(0).method("get_gameObject").invoke(), TMPC);
+        if (tms.length) tms.get(0).method("set_text").invoke(I.string("Reunion Mods"));
+        var grid = gt.method("GetChild", 1).invoke(1), tb = null, kids = [];
+        for (var c = 0, n = grid.method("get_childCount").invoke(); c < n; c++) {
+          var k = grid.method("GetChild", 1).invoke(c); kids.push(k);
+          if (!tb && k.method("get_gameObject").invoke().method("get_activeSelf").invoke()) tb = k;
+        }
+        if (!tb) { mlog("menu: no button to copy"); return true; }
+        kids.forEach(function (k) { if (k.handle.equals(tb.handle)) return; var go = k.method("get_gameObject").invoke(); go.method("SetActive", 1).invoke(false); DESTROY.invoke(go); });
+        var tbGo = tb.method("get_gameObject").invoke();
+        menuBtns = {};
+        // our buttons borrow the icons of the Menu's own buttons
+        var IMG = null, icons = {}, yellow = null;
+        try {
+          IMG = UIIMG.class("UnityEngine.UI.Image");
+          var all = inKids(content.method("get_gameObject").invoke(), IMG);
+          for (var q = 0; q < all.length; q++) {
+            var sp = all.get(q).method("get_sprite").invoke();
+            if (!sp.isNull() && nm(sp).indexOf("img_ui_common_icon_") === 0) icons[nm(sp)] = sp;
+          }
+          // the game's own yellow button; not used by the Menu, so looked up among the loaded sprites
+          var t0 = Date.now(), allS = CORE.class("UnityEngine.Resources").method("FindObjectsOfTypeAll", 1).invoke(CORE.class("UnityEngine.Sprite").type.object);
+          for (q = 0; q < allS.length && !yellow; q++) if (nm(allS.get(q)) === YELLOW) yellow = allS.get(q);
+          mlog("menu: yellow button " + (yellow ? "found" : "NOT loaded") + " in " + (Date.now() - t0) + " ms (" + allS.length + " sprites); icons " + Object.keys(icons).join(", "));
+        } catch (e) { mlog("menu: icons: " + e); }
+        function styleBtn(bgo, gr) {
+          var ims = inKids(bgo, IMG), got = false;
+          for (var q = 0; q < ims.length; q++) {
+            var im = ims.get(q), sp = im.method("get_sprite").invoke(), on = nm(im.method("get_gameObject").invoke());
+            if (sp.isNull()) continue;
+            if (on === "Bg") { if (yellow) im.method("set_sprite").invoke(yellow); }
+            else if (on === "Icon" && nm(sp) !== "img_ui_common_icon_caution" && icons[gr.icon]) { im.method("set_sprite").invoke(icons[gr.icon]); got = true; }
+          }
+          if (!got) mlog("menu: no icon for " + gr.name + " (" + gr.icon + ")");
+        }
+        GROUPS.forEach(function (gr, i) {
+          var bgo = i === 0 ? tbGo : INST.invoke(tbGo, grid);
+          bgo.method("set_name").invoke(I.string("ffec-mods-" + gr.name));
+          if (IMG) try { styleBtn(bgo, gr); } catch (e) { mlog("menu: style " + gr.name + ": " + e); }
+          if (BTB) { var bb = inKids(bgo, BTB); for (var j = 0; j < bb.length; j++) try { bb.get(j).method("SetBadgeEnabled").invoke(false, false); } catch (e) {} }
+          var bs = inKids(bgo, STB);
+          for (j = 0; j < bs.length; j++) {
+            var b = bs.get(j); menuBtns[b.handle.toString()] = gr.name;
+            var tx = b.field("_text").value;
+            if (tx && !tx.isNull()) tx.method("set_text").invoke(I.string(gr.name));
+          }
+          if (!bs.length) { var t2 = inKids(bgo, TMPC); if (t2.length) t2.get(0).method("set_text").invoke(I.string(gr.name)); }
+        });
+        // the copied section was as tall as the Missions buttons; made as tall as ours
+        var p1 = -1; try { p1 = gridPrefH(grid); } catch (e) {}
+        var le = g.method("GetComponent", 1).inflate(UIIMG.class("UnityEngine.UI.LayoutElement")).invoke();
+        if (p0 > 0 && p1 > 0) {
+          var h1 = h0 - (p0 - p1);
+          if (!le.isNull()) { le.method("set_preferredHeight").invoke(h1); if (le.method("get_minHeight").invoke() > h1) le.method("set_minHeight").invoke(h1); }
+          var grt = rtOf(gt), sd = grt.method("get_sizeDelta").invoke(); sd.field("y").value = vy(sd) - (p0 - p1); grt.method("set_sizeDelta").invoke(sd);   // the Menu lays sections out by their size
+        }
+        try { UIIMG.class("UnityEngine.UI.LayoutRebuilder").method("ForceRebuildLayoutImmediate").invoke(content); } catch (e) {}
+        mlog("menu: Mods section added (" + GROUPS.length + " buttons; height " + Math.round(h0) + ", grid " + Math.round(p0) + " -> " + Math.round(p1) + ")");
+        return true;
+      }
+      function openGroup(gname) {
+        if (Date.now() - lastTap < 700) return; lastTap = Date.now();
+        var v = menuView(); if (!v) { mlog("menu: view gone"); return; }
+        var infos = v.field("_buttonInfos").value, val = null;
+        for (var i = 0; i < infos.length; i++) { var b = infos.get(i), bt = b.field("button").value; if (bt && !bt.isNull() && nm(bt) === "SettingButton") val = b.field("globalMenuButtonType").value; }
+        if (val === null) { mlog("menu: no Settings button"); return; }
+        pend = gname; pendAt = Date.now();
+        v.field("_buttonClickedSubject").value.method("OnNext").invoke(val);
+        mlog("menu: " + gname + " opened");
+      }
+      ["OnPointerClick", "ForceTapSteamUICursor"].forEach(function (mn) {
+        var m = STB.tryMethod(mn); if (!m) { mlog("menu: no SingleTapButton." + mn); return; }
+        Interceptor.attach(m.virtualAddress, { onEnter: function (a) {
+          var gname = menuBtns[a[0].toString()]; if (!gname) return;
+          setTimeout(function () { Il2Cpp.perform(function () { try { openGroup(gname); } catch (e) { mlog("menu open: " + (e.stack || e)); } }, "main"); }, 0);
+        } });
+      });
+      // added once the view has set up its own buttons (PC 11-06: at the presenter's Setup it was too early, the view then
+      // filled the copy in as a second Missions section). ARM64: `this` is a[0], a struct return goes in x8.
+      var GMP = ACS.class("Command.OutGame.GlobalMenuModalPresenter");
+      [[MV, "Setup", false], [GMP, "ModalWillOpen", true]].forEach(function (e3) {
+        var mn = e3[1], m = e3[0].tryMethod(mn); if (!m) { mlog("menu: no " + mn); return; }
+        Interceptor.attach(m.virtualAddress, { onEnter: function (a) { this.p = a[0]; }, onLeave: function () {
+          try {
+            var o = new I.Object(this.p), v = e3[2] ? o.field("_view").value : o;
+            if (v && !v.isNull() && addMenu(v) && menuLogs++ < 3) mlog("menu: section ready at " + mn);
+          } catch (e) { if (menuLogs++ < 5) mlog("menu at " + mn + ": " + e); }
+        } });
+      });
+      // fallback: once it is on screen
+      Interceptor.attach(GMP.method("ModalDidOpen").virtualAddress, { onEnter: function () {
+        var tries = 0;
+        var tm = setInterval(function () { Il2Cpp.perform(function () {
+          var done = false; try { done = addMenu(); } catch (e) { done = true; mlog("menu: " + (e.stack || e)); }
+          if (done || ++tries > 20) clearInterval(tm);
+        }, "main"); }, 100);
+      } });
       mlog("ready (" + ITEMS.map(function (x) { return x.key; }).join(", ") + ")");
     } catch (e) { mlog("failed: " + (e.stack || e)); }
   }); }, 30000);
 })();
+// Login waits for the ad SDK to finish starting, and a failed start never tells it to stop waiting. Anyone whose
+// network blocks the ad host (an ad-blocking DNS, say) sat on a black "Connecting" screen forever. There are no ads
+// to show here, so a failed start counts as finished.
+;(function () {
+  var LG = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log";
+  function log(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [ads-guard] " + s + "\n"); f.close(); } catch (e) {} }
+  setTimeout(function () { Il2Cpp.perform(function () {
+    try {
+      var K = Il2Cpp.domain.assembly("Assembly-CSharp").image.class("Command.CommandIronSourceManager");
+      var flag = K.field("_initialized");
+      Interceptor.attach(K.method("SdkInitializationFailedEvent").virtualAddress, { onLeave: function () {
+        try { flag.value = true; log("ad SDK failed to start; letting login continue"); } catch (e) { log("set: " + e); }
+      } });
+      log("ready");
+    } catch (e) { log("setup: " + (e.stack || e)); }
+  }); }, 8000);
+})();
+

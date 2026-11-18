@@ -73,6 +73,10 @@
           if (!/BattleModeType/.test(at[O_MODE] || "") || !/BattleResourceId/.test(at[O_RES] || "")) wlog("! BattleSystem +0x110 = " + at[O_MODE] + ", +0x140 = " + at[O_RES] + " (not the mode / battle id)");
         } catch (e) { wlog("BattleSystem fields: " + e); }
         var curMulti = false, curBs = null, lastMode = -1;
+        // #1283 (PC cee821d8): Setup's own flags after max_damage.js has rewritten them - withLogic on, isMulti and
+        // usesBattleServer off = the whole fight runs on this phone (Max Damage / other server-run solo fights our server
+        // has the phone fight). No other game follows it, so the skip can't desync anything; co-op and hub fights stay off.
+        var curLocal = false;
         var battleMode = function () { try { return curBs ? curBs.add(O_MODE).readU32() : 0; } catch (e) { return 0; } };
         var battleRes = function () { try { return curBs ? curBs.add(O_RES).readS64().toNumber() : 0; } catch (e) { return 0; } };
         var CONVERTED = {}; [11, 12, 13, 14, 15, 16, 17].forEach(function (x) { CONVERTED[x] = 1; });   // Reunion's converted battles
@@ -87,9 +91,18 @@
         if (setup) safeAttach("setup.virtualAddress", setup.virtualAddress, { onEnter: function (a) {
           try { curBs = a[0]; curMulti = (a[2].toUInt32() & 255) !== 0; } catch (e) { wlog("! Setup: " + e); }
         } });
+        // max_damage.js puts its Setup hook in at the same 25 s as this file, after it; this one goes in 5 s later so it
+        // runs after max_damage's and sees the flags it set (hooks on one address run in the order they were put in).
+        // Not in = curLocal stays false = the skips as before.
+        if (setup) setTimeout(function () { I.perform(function () {
+          safeAttach("setup (local)", setup.virtualAddress, { onEnter: function (a) {
+            try { curLocal = (a[1].toUInt32() & 255) !== 0 && (a[2].toUInt32() & 255) === 0 && (a[3].toUInt32() & 255) === 0; wlog("battle setup: isMulti=" + curMulti + " local=" + curLocal); } catch (e) { curLocal = false; wlog("! Setup (local): " + e); }
+          } });
+        }); }, 5000);
+        var skipSolo = function () { return realSolo() || (!curMulti && curLocal); };   // #1283: realSolo() is off for converted server battles
         // what the button does for each: "skip", "speed" or null (no button)
-        var lbMode = function () { if (!realSolo()) return null; var f = rd(); return f.lbskip ? "skip" : null; }; // 11-04: speed-up switches dropped (the skip covers it)
-        var bossMode = function () { if (!realSolo()) return null; var f = rd(); return f.bossskip ? "skip" : null; };
+        var lbMode = function () { if (!skipSolo()) return null; var f = rd(); return f.lbskip ? "skip" : null; }; // 11-04: speed-up switches dropped (the skip covers it)
+        var bossMode = function () { if (!skipSolo()) return null; var f = rd(); return f.bossskip ? "skip" : null; };
         var enemyOn = function () { return rd().enemy && !curMulti; };
 
         var skc = img.class("Command.Battle.CutsceneSkipperPresenter");
@@ -329,7 +342,7 @@
         } catch (e) { wlog("! boss hooks: " + e); }
         safeAttach("img.class('Command.Battle.LimitBreakManager').method('OnDestroyInterna", img.class("Command.Battle.LimitBreakManager").method("OnDestroyInternal").virtualAddress, { onEnter: function () {
           live = {}; nLive = 0; boss = {}; nBoss = 0; ents = {}; reset(); recs = []; replayGen++; lbSnd = {}; lbAt = {}; lbSkipped = {}; curLB = null; globalThis.__ffecLB = false; shown = false; base = 1;
-          curMulti = false; curBs = null; lastMode = -1;
+          curMulti = false; curLocal = false; curBs = null; lastMode = -1;
           try { setTS(1); } catch (e) {}
         } });
         // 11-04 (tester: racing through is a speed-up, not a skip): the skip asks the game's own skill skip ("ignore",

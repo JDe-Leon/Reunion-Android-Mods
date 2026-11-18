@@ -17,6 +17,7 @@ function bootLog(s) { try { var f = new File("/storage/emulated/0/Android/data/c
   bootLog("[ffec] script start, il2cpp " + (Process.findModuleByName("libil2cpp.so") ? "in the module list" : "not in the module list"));
 })();
 function ilModule() {
+  if (ilModule.found) return ilModule.found;   // the translator maps the file again later, which would hide the image from the scan below
   var lines; try { lines = File.readAllText("/proc/self/maps").split("\n").filter(function (l) { return /\/libil2cpp\.so$/.test(l); }); } catch (e) { return null; }
   // the translator also maps the whole file once as plain data; the loaded image is the last mapping at offset 0
   var first = -1; lines.forEach(function (l, i) { if (l.split(/\s+/)[2] === "00000000") first = i; });
@@ -36,7 +37,7 @@ function ilModule() {
     for (var s = symtab; s.compare(strtab) < 0; s = s.add(24)) { var v = s.add(8).readU64().toNumber(); if (v && (s.add(4).readU8() & 0xf) === 2) out[strtab.add(s.readU32()).readCString()] = base.add(v); }
     return (ex = out);
   }
-  return { name: "libil2cpp.so", path: path, base: base, size: end.sub(base).toUInt32(),
+  return ilModule.found = { name: "libil2cpp.so", path: path, base: base, size: end.sub(base).toUInt32(),
     findExportByName: function (n) { return exports()[n] || null; },
     getExportByName: function (n) { var p = exports()[n] || Module.findGlobalExportByName(n); if (!p) throw new Error("no export " + n); return p; },
     enumerateExports: function () { var e = exports(); return Object.keys(e).map(function (n) { return { type: "function", name: n, address: e[n] }; }); },
@@ -553,6 +554,6 @@ sub('''          moved = {}; compacted = {}; NMC = {};
           if (globalThis.__ffecIconRowsClear) globalThis.__ffecIconRowsClear();
           ilog("battle over: its objects let go");''')
 
-for x in ['buff_timers.js', 'atb_spacing.js', 'lb_skip.js', 'battle_turbo.js', 'draw_outfit.js', 'stamp_sheet.js', 'notices.js', 'max_damage.js', 'menu_mods.js']: m = m + '\n' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), x), encoding='utf-8').read()
+for x in ['buff_timers.js', 'atb_spacing.js', 'lb_skip.js', 'battle_turbo.js', 'draw_outfit.js', 'stamp_sheet.js', 'notices.js', 'max_damage.js', 'story_scenes.js', 'story_extras.js', 'menu_mods.js']: m = m + '\n' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), x), encoding='utf-8').read()
 open(out, 'w', encoding='utf-8', newline='\n').write(IL_MODULE + bridge + '\ninit_dist();\nbootLog("[ffec] bridge loaded");\n' + DIAG + m)
 print('ok', len(bridge), len(m))
