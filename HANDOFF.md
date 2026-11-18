@@ -224,8 +224,40 @@ Not worked on.
 - A small features endpoint the script reads at start (Ed's Reawakened serves `GET /reawakened/features` with
   `{"version":1,"fastdl":true,"max_downloads":32}`), so you can switch client mods on or off for everyone from the
   server.
-- Serving the newest `ffec-mods.js` from the server, so mod updates don't need every player to re-patch. The
-  loader would need to download it; today it runs what the patch put in.
+- (Done since: see 7.5.)
+
+### 7.5 Script updates from the server (Android: live; iOS: loader built, 11-18)
+Players never need a new app or IPA for a script change. Each device's loader reads the PC launcher's manifest at
+`https://edge.example.invalid/modder/manifest` and looks only at its own key, so publishing one platform's script
+touches no one else:
+
+```json
+{ "version": "...", "files": { ...PC files... },
+  "android": { "ffec-mods.js": "<sha256 of /modder/android/ffec-mods.js>" },
+  "ios":     { "ffec-mods.js": "<sha256 of /modder/ios/ffec-mods.js>" } }
+```
+
+**To release a script:** upload it to `/modder/<android|ios>/ffec-mods.js`, then put the SHA-256 of *that exact
+uploaded file* under its key. Hash the file you upload, not a git checkout: git stores LF, the served Android file has
+some CRLF lines, so they hash differently. A mismatched hash is ignored ("download does not match the manifest").
+
+What the loaders do (Android: Reunion 1.7.3's `classes8.dex`; iOS: `ff7ec-ios-build/Frameworks/ffec-loader.js`):
+- at start, run (1) the testing copy `.../ffec/ffec-mods.js` if present, else (2) the downloaded update if its hash
+  checks out and it isn't marked bad, else (3) the script inside the app;
+- shortly after start, fetch the manifest; a new hash is downloaded, checked, and **runs from the next start**;
+- the server naming the app's own built-in script drops the downloaded update;
+- each start of an update counts; after 90 s it is "counted fine". 3 starts in a row that never got there mark that
+  hash bad (back to the built-in script) until the server names another one;
+- `ffec/no-update` turns checking off; `ffec/update-url.txt` points it at another base URL (testing);
+- log: `ffec/ffec-update.log` (Android: Android/data/<game>/files/ffec; iOS: the app's Documents/ffec).
+
+A testing copy stops the device from using server updates (on purpose). Delete it to follow the server again.
+
+Ready to publish (11-18), in `C:\Ever Crisis\server-scripts\`:
+- `android/ffec-mods.js`: your 11-17 script (2ff068cf) + the co-op limit-combo fix (4 lines; see the commit
+  "Co-op host: don't relay SpecialGaugeSync"). sha256 `d1dd6f7fbc3abab738fc0ecb54a02226d14a4de3a706a94b0680a6902d48040a`.
+- `ios/ffec-mods.js`: the iOS bundle with co-op. sha256 `4bee1bea9d3db5e84fef0cf31434ac989bd09a5abc4f148add8c8ca8741aa9e0`.
+  Only iOS players on the updater ship IPA ever read it; adding the `"ios"` key changes nothing for Android or PC.
 
 ## 8. Files in this folder
 
