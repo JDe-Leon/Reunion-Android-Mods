@@ -222,7 +222,9 @@
           box.handle.add(DP.field("_displayType").offset).writeS32(1);   // DropdownOption.DisplayType.Up
           var rt = go.method("get_transform").invoke();
           v2set(rt, "get_anchorMin", "set_anchorMin", 1, 0); v2set(rt, "get_anchorMax", "set_anchorMax", 1, 0); v2set(rt, "get_pivot", "set_pivot", 1, 0);
-          v2set(rt, "get_anchoredPosition", "set_anchoredPosition", -40, 40);
+          // up and left of the corner (tester: on a new account the beginner-missions bar along the bottom has its claim
+          // button there, and the Notices button is just above the corner)
+          v2set(rt, "get_anchoredPosition", "set_anchoredPosition", -124, 126.5);
           try { var ls = rt.method("get_localScale").invoke(); ls.field("x").value = 1; ls.field("y").value = 1; ls.field("z").value = 1; rt.method("set_localScale").invoke(ls); } catch (e) {}
           rt.method("SetAsLastSibling").invoke();
           // as tested 11-18: the copied fade groups fully visible, the list's own canvas drawn over Home

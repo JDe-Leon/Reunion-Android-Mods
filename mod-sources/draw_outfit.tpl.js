@@ -130,6 +130,47 @@
             } catch (err) { eyes = []; wlog("! eye fix: " + err); }
           } });
         } catch (e) { wlog("! eye fix hook: " + e); }
+        // 11-18 (tester: Zack 20016 "Festive Jacket", bangs swept to the side instead of over his face; PC log: bangs
+        // 140 deg off their rest, the same every frame): the hair is the game's spring bones (SpringBone.Spring). Each
+        // Spring keeps the rotation its bone had when it started (_defaultLocalRotation) as the rest it springs back to;
+        // in the intro it can start after Cloud's animation has put Cloud's angles on the bones of his names, and then
+        // the outfit's hair rests at Cloud's angles. The outfit's own hair rotations are read at setup (before the
+        // animation runs) and put back as the springs' rest each frame they differ. Not for Cloud. Same as PC 2.2.
+        var hairR = [], hairRGen = -1, hairRFrames = 0, hairRLogs = 0, hairRFixed = [], SPRK = undefined;
+        var q4h = function (q) { return [q.field("x").value, q.field("y").value, q.field("z").value, q.field("w").value]; };
+        var qAngH = function (x, y) { var d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2] + x[3] * y[3]; return 2 * Math.acos(Math.min(1, Math.abs(d))); };
+        var setupHairRest = function (model) {
+          hairR = []; hairRGen = gen; hairRFrames = 0; hairRFixed = [];
+          if (who === 1) return;
+          if (SPRK === undefined) { SPRK = null; I.domain.assemblies.forEach(function (asm) { if (SPRK) return; try { var k = asm.image.tryClass("SpringBone.Spring"); if (k) SPRK = k; } catch (e) {} }); }
+          var dlr = SPRK && SPRK.tryField("_defaultLocalRotation");
+          if (!dlr || dlr.isStatic) { if (hairRLogs++ < 8) wlog("hair rest fix: no SpringBone.Spring._defaultLocalRotation - skipped"); return; }
+          compsOf(model, SPRK.type.object).forEach(function (c) {
+            try {
+              var t = c.method("get_transform").invoke(), nm = nameOf(t); if (!/^phy_hair/i.test(nm)) return;
+              hairR.push({ c: c, p: c.handle.add(dlr.offset), rest: q4h(t.method("get_localRotation").invoke()), nm: nm });
+            } catch (e) {}
+          });
+          if (hairRLogs++ < 8) wlog("hair rest fix: " + hairR.length + " hair springs (offset 0x" + dlr.offset.toString(16) + ")");
+        };
+        try {
+          var swrH = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
+          Interceptor.attach(swrH.virtualAddress, { onEnter: function () {
+            if (!hairR.length) return;
+            if (hairRGen !== gen) { hairR = []; return; }
+            try {
+              hairRFrames++;
+              for (var i = 0; i < hairR.length; i++) {
+                var h = hairR[i]; if (!alive(h.c)) { hairR = []; return; }
+                var p = h.p, d = [p.readFloat(), p.add(4).readFloat(), p.add(8).readFloat(), p.add(12).readFloat()];
+                if (qAngH(d, h.rest) < 0.5 * Math.PI / 180) continue;
+                if (!h.fixed) h.fixed = hairRFixed.push(h.nm + " " + (qAngH(d, h.rest) * 180 / Math.PI).toFixed(0));
+                p.writeFloat(h.rest[0]); p.add(4).writeFloat(h.rest[1]); p.add(8).writeFloat(h.rest[2]); p.add(12).writeFloat(h.rest[3]);
+              }
+              if ((hairRFrames === 30 || hairRFrames === 300) && hairRLogs++ < 8) wlog("hair rest fix: " + hairRFrames + " frames in, rest put back on " + hairRFixed.length + (hairRFixed.length ? " (" + hairRFixed.slice(0, 12).join(" deg, ") + " deg)" : ""));
+            } catch (err) { hairR = []; wlog("! hair rest fix: " + err); }
+          } });
+        } catch (e) { wlog("! hair rest fix hook: " + e); }
         // 11-18 (tester: Zack "Tropical Beach", bare feet, twisted foot / curled toes): Cloud's animation writes Cloud's
         // absolute local ROTATIONS, which drops another rig's own rest tilt (Zack's rest foot ~12 deg off Cloud's identity;
         // toe and thigh differ too). Each frame a leg bone the animation rotated gets the standard retarget:
@@ -331,6 +372,7 @@
               } catch (e) { wlog("! fit: " + e); }
               if (who !== 1) try { setupEyes(model, origT); } catch (e) { wlog("! eye fix setup: " + e); }
               if (who !== 1) try { setupLegs(model, origT); } catch (e) { wlog("! leg fix setup: " + e); }
+              if (who !== 1) try { setupHairRest(model); } catch (e) { wlog("! hair rest fix setup: " + e); }
               try {
                 var aT = I.domain.assembly("UnityEngine.AnimationModule").image.class("UnityEngine.Animator").type.object;
                 compsOf(model, aT).forEach(function (x) { x.method("set_cullingMode").invoke(0); });
