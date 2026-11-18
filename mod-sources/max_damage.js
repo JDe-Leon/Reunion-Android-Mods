@@ -1320,7 +1320,8 @@
         var on = function () { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).coopskiplate !== false; } catch (e) { return true; } };
         var fStart = new NativeFunction(vS.virtualAddress, "void", ["pointer", "int", "int64", "int", "pointer"]);
         var fFinish = new NativeFunction(vF.virtualAddress, "void", ["pointer", "int", "int64", "int64", "pointer"]);
-        var done = null, replaying = false;
+        var done = null, replaying = false, open = false;   // open: this game's intro skip button is up (Begin, not yet End)
+        var endM = fm(CSk, "End", 0);
         // the vote alone didn't end the intro (11-18 test): the intro cutscene is also stopped, as the skip does
         var CMk = null; try { CMk = cls("Command.Cutscene.CutsceneManager"); } catch (e) {}
         var cmStop = CMk ? fm(CMk, "Stop", 0) : null, cmInst = null;
@@ -1328,10 +1329,14 @@
           Interceptor.attach(m.virtualAddress, { onEnter: function (a) { cmInst = a[0]; } });
         });
         var fStop = cmStop ? new NativeFunction(cmStop.virtualAddress, "void", ["pointer", "pointer"]) : null;
-        Interceptor.attach(cls("Command.Battle.BattleSceneBehaviour").method("OnBeginExecute").virtualAddress, { onEnter: function () { done = null; } });
+        Interceptor.attach(cls("Command.Battle.BattleSceneBehaviour").method("OnBeginExecute").virtualAddress, { onEnter: function () { done = null; open = false; } });
+        if (endM) Interceptor.attach(endM.virtualAddress, { onEnter: function () { open = false; } });
         Interceptor.attach(vF.virtualAddress, { onEnter: function (a) {
           if (replaying || a[1].toInt32() !== SKIP) return;
           done = { vm: a[0], key: int64(a[2].toString()), result: int64(a[3].toString()), at: Date.now(), used: false, tapped: false };
+          // the vote closed while this game's intro was already up (the host's skip came in during it): if the game hasn't
+          // ended the intro itself 700 ms later, skip it here (before, this case needed a tap)
+          if (open && endM) { var d0 = done; setTimeout(function () { if (open && done === d0) replay("vote closed during this game's intro"); }, 700); }
         } });
         var replay = function (why) {
           if (!done || done.used || Date.now() - done.at > 60000 || alone() || !on()) return;
@@ -1345,6 +1350,7 @@
           }, "main");
         };
         Interceptor.attach(beg.virtualAddress, { onEnter: function () {
+          open = true;
           if (!done || done.used) return;
           setTimeout(function () { replay("intro began late"); }, 700);
         } });
