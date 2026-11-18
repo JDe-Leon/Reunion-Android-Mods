@@ -637,9 +637,10 @@
       } }, "BattleSystem.SetupLogic");
 
       // the battle server's commands: on the host, its own echo (alone in the room) is dropped; guests' input goes in
-      var gLog = 0;
+      var gLog = 0;   // 11-18: counted per fight (it was per app run, so later fights logged nothing)
+      Interceptor.attach(cls("Command.Battle.BattleSceneBehaviour").method("OnBeginExecute").virtualAddress, { onEnter: function () { gLog = 0; } });
       hookAll(RXc, function (m) { return /OnAddCommands$/.test(m.name); }, { onEnter: function (a) {
-        if (!iAmHost && roomStatus === "Battle" && gLog < 40) {   // guest: what the host's fight sends back
+        if (!iAmHost && roomStatus === "Battle" && gLog < 150) {   // guest: what the host's fight sends back
           try {
             var ga = new I.Array(a[1]), gt = [];
             for (var gi = 0; gi < ga.length; gi++) gt.push(s(ga.get(gi), "commandEntityType"));
@@ -1216,6 +1217,116 @@
           } catch (x) { dlog("co-op: ! stuck requests: " + x); }
         }, "main");
       }, 250);
+      // 11-18: no speed button on the host (it sat on top of the co-op chat button). A server-run co-op fight has none;
+      // the host's fight, with its battle server off, got one. HUD.SetupAsync's state machine (a struct: MoveNext gets
+      // the unboxed data) has its canChangeBattleSpeed cleared before its first step. "coophostspeed": true keeps it.
+      // Same on PC (ffec-coop-host-fix.js) and iOS.
+      (function () {
+        var SM = img.classes.filter(function (k) {
+          return /^<SetupAsync>d__/.test(k.name) && k.declaringClass && k.declaringClass.name === "HUD" && k.fields.some(function (f) { return f.name === "canChangeBattleSpeed"; });
+        })[0];
+        if (!SM) { dlog("co-op: ! no HUD.SetupAsync state machine (speed button left as the game sets it)"); return; }
+        var fo = function (n) { var f = SM.fields.filter(function (x) { return x.name === n; })[0]; return f ? f.offset - (SM.isValueType ? 0x10 : 0) : -1; };
+        var stO = fo("<>1__state"), ccO = fo("canChangeBattleSpeed"), mn = SM.methods.filter(function (m) { return m.name === "MoveNext" && m.parameterCount === 0; })[0];
+        if (stO < 0 || ccO < 0 || !mn) { dlog("co-op: ! HUD.SetupAsync state machine: fields/MoveNext not found"); return; }
+        var keep = function () { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).coophostspeed === true; } catch (e) { return false; } };
+        dlog("co-op: speed button: " + SM.name + " state @0x" + stO.toString(16) + ", canChangeBattleSpeed @0x" + ccO.toString(16));
+        Interceptor.attach(mn.virtualAddress, { onEnter: function (a) {
+          try {
+            if (!(hostFight && iAmHost) || keep()) return;
+            if (a[0].add(stO).readS32() !== -1 || a[0].add(ccO).readU8() === 0) return;
+            a[0].add(ccO).writeU8(0);
+            dlog("co-op: HOST: speed button hidden");
+          } catch (e) { dlog("co-op: ! speed button: " + e); }
+        } });
+      })();
+      // 11-18: guests can change stance. TacticsCommandEntity.CheckCancel drops a stance change unless its character is
+      // the *current* control character, and "current" means this game's own player: on the host a guest's character
+      // never is, so every guest stance change was dropped (on every host). While the host checks a guest's stance
+      // command, that question is answered for the guest (its game only sends it for the character it controls); the
+      // other checks stay the game's. "coopstance": false turns this off. Same on PC (ffec-coop-host-fix.js 9) and iOS.
+      (function () {
+        var TCk = cls("Command.Battle.TacticsCommandEntity"), cc = TCk.methods.filter(function (m) { return m.name === "CheckCancel" && m.parameterCount === 0; })[0];
+        var buF = null; for (var k0 = TCk; k0 && !buF; k0 = k0.parent) buF = k0.fields.filter(function (f) { return f.name === "<BattleUserId>k__BackingField"; })[0] || null;
+        var ctl = img.classes.filter(function (k) { return k.name === "Character" || k.name === "PlainCharacter"; }).map(function (k) {
+          return k.methods.filter(function (x) { return x.name === "get_IsCurrentControlCharacter" && x.parameterCount === 0; })[0];
+        }).filter(function (m) { return !!m; });
+        var can = null; try { can = cls("Command.Battle.TacticsModel").methods.filter(function (m) { return m.name === "CanChangeTactics" && m.parameterCount === 0; })[0]; } catch (e) {}
+        if (!cc || !buF || !ctl.length) { dlog("co-op: ! guest stance fix not installed (CheckCancel " + !!cc + ", user field " + !!buF + ", control checks " + ctl.length + ")"); return; }
+        var on = function () { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).coopstance !== false; } catch (e) { return true; } };
+        var cur = null, nLog = 0;
+        Interceptor.attach(cc.virtualAddress, {
+          onEnter: function (a) {
+            cur = null;
+            if (!(hostFight && iAmHost) || !on()) return;
+            var bu = a[0].add(buF.offset).readS64().toString();
+            if (bu === myId() || bu === "0" || bu === "-1") return;
+            cur = { bu: bu, ctl: null, can: null };
+          },
+          onLeave: function (r) {
+            var c = cur; cur = null;
+            if (!c || nLog >= 30) return;
+            nLog++;
+            dlog("co-op: HOST: guest stance change from " + c.bu + " (" + roomName(c.bu) + "): " + ((r.toInt32() & 1) ? "still refused" : "allowed") +
+              " (control check " + (c.ctl === null ? "not asked" : c.ctl ? "answered yes for the guest" : "yes") + ", stance gauge ready " + (c.can === null ? "?" : c.can) + ")");
+          }
+        });
+        ctl.forEach(function (m) {
+          Interceptor.attach(m.virtualAddress, { onLeave: function (r) {
+            if (!cur) return;
+            if (r.toInt32() & 1) { if (cur.ctl === null) cur.ctl = false; return; }
+            r.replace(ptr(1)); cur.ctl = true;
+          } });
+        });
+        if (can) Interceptor.attach(can.virtualAddress, { onLeave: function (r) { if (cur) cur.can = !!(r.toInt32() & 1); } });
+        dlog("co-op: guest stance fix installed (" + ctl.length + " control checks)");
+      })();
+      // 11-18: a guest that loads late still skips the intro. The intro-skip vote closes on the first player's skip and
+      // the game then deletes it; a guest whose intro starts after that (it loaded slower than the host) waits for a vote
+      // that no longer exists: it played the whole intro and its own skip did nothing. The finished vote is remembered;
+      // when this game's intro starts (or its skip is tapped) after it, the vote is made and finished again locally, so
+      // the intro skips. "coopskiplate": false turns this off. Same on PC (ffec-coop-host-fix.js 8) and iOS.
+      (function () {
+        var VMk = cls("Command.Battle.VoteModel"), CSk = cls("Command.Battle.CutsceneSkipperPresenter");
+        var fm = function (k, n, c) { return k.methods.filter(function (m) { return m.name === n && m.parameterCount === c; })[0]; };
+        var vS = fm(VMk, "OnVoteStart", 3), vF = fm(VMk, "OnVoteFinish", 3), beg = fm(CSk, "Begin", 0);
+        var tap = CSk.methods.filter(function (m) { return /^<Awake>b__\d+_1$/.test(m.name) && m.parameterCount === 1; })[0];
+        if (!vS || !vF || !beg) { dlog("co-op: ! late-guest skip not installed (OnVoteStart " + !!vS + ", OnVoteFinish " + !!vF + ", Begin " + !!beg + ")"); return; }
+        var SKIP = 4;   // VoteType.WaveEnterCutsceneSkip
+        var on = function () { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).coopskiplate !== false; } catch (e) { return true; } };
+        var fStart = new NativeFunction(vS.virtualAddress, "void", ["pointer", "int", "int64", "int", "pointer"]);
+        var fFinish = new NativeFunction(vF.virtualAddress, "void", ["pointer", "int", "int64", "int64", "pointer"]);
+        var done = null, replaying = false;
+        // the vote alone didn't end the intro (11-18 test): the intro cutscene is also stopped, as the skip does
+        var CMk = null; try { CMk = cls("Command.Cutscene.CutsceneManager"); } catch (e) {}
+        var cmStop = CMk ? fm(CMk, "Stop", 0) : null, cmInst = null;
+        if (CMk) CMk.methods.filter(function (m) { return m.name === "PlayAsync" || m.name === "PlayHoldAsync"; }).forEach(function (m) {
+          Interceptor.attach(m.virtualAddress, { onEnter: function (a) { cmInst = a[0]; } });
+        });
+        var fStop = cmStop ? new NativeFunction(cmStop.virtualAddress, "void", ["pointer", "pointer"]) : null;
+        Interceptor.attach(cls("Command.Battle.BattleSceneBehaviour").method("OnBeginExecute").virtualAddress, { onEnter: function () { done = null; } });
+        Interceptor.attach(vF.virtualAddress, { onEnter: function (a) {
+          if (replaying || a[1].toInt32() !== SKIP) return;
+          done = { vm: a[0], key: int64(a[2].toString()), result: int64(a[3].toString()), at: Date.now(), used: false, tapped: false };
+        } });
+        var replay = function (why) {
+          if (!done || done.used || Date.now() - done.at > 60000 || alone() || !on()) return;
+          done.used = true;
+          var d = done;
+          I.perform(function () {
+            replaying = true;
+            try { fStart(d.vm, SKIP, d.key, 0, vS.handle); fFinish(d.vm, SKIP, d.key, d.result, vF.handle); if (fStop && cmInst) fStop(cmInst, cmStop.handle); dlog(("co-op: intro skipped here too (" + why + ": the skip vote had closed " + (Date.now() - d.at) + " ms earlier, before this game's intro began)") + (fStop && cmInst ? ", intro cutscene stopped" : ", ! no cutscene to stop")); }
+            catch (e) { dlog("co-op: ! late-guest skip: " + e); }
+            replaying = false;
+          }, "main");
+        };
+        Interceptor.attach(beg.virtualAddress, { onEnter: function () {
+          if (!done || done.used) return;
+          setTimeout(function () { replay("intro began late"); }, 700);
+        } });
+        if (tap) Interceptor.attach(tap.virtualAddress, { onLeave: function () { if (done && done.used && !done.tapped) { done.tapped = true; done.used = false; } replay("skip tapped late"); } });
+        dlog("co-op: late-guest skip installed (tap handler " + (tap ? tap.name : "not found") + ")");
+      })();
       dlog("co-op: host mode ready (switch coophost: " + hostOn() + ")");
     } catch (e) { dlog("co-op: ! host mode not installed: " + (e.stack || e)); }
     dlog("hooks installed");
