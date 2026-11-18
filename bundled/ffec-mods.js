@@ -6718,9 +6718,13 @@ setTimeout(function () {
         if (isNaN(x)) throw new Error("type of " + e.class.name + " unreadable");
         return x;
       };
+      var nNoRel = 0;
       var sendToHub = function (e, type, quiet) {
         try {
           if (!hub) { dlog("co-op: ! no hub client"); return; }
+          // 11-18: SpecialGaugeSync (75) reaches a guest right before a limit combo's SpecialSkill with the host's already
+          // spent gauges; the guest then dropped that LB's animation (damage still shown). Not relayed (same on iOS).
+          if (type === 75) { if (nNoRel++ < 20) dlog("co-op: HOST: not relayed: " + e.class.name + " (type 75)"); return; }
           var prm = e.method("CreateSerializedParameter").invoke();
           if (!prm || prm.handle.isNull()) { dlog("co-op: ! " + e.class.name + ": no parameter"); return; }
           var req = REQ.new();
