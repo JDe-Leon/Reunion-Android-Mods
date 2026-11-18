@@ -88,7 +88,12 @@
           // bones under the head except hair (phy_*) and attached models; only those the animation moves get corrected
           var head = findDeep(model, function (n) { return /^(c_)?head$/i.test(n) || /^head/i.test(n) || /_head$/i.test(n); });
           if (!head) { if (eyeLogs++ < 8) wlog("eye fix: no head bone"); return; }
-          var bones = findAll(head, function (n) { return !/^phy_|\(Clone\)|^pfb_/i.test(n); }, []), info = [];
+          // 11-18 (tester: Zack "Tropical Beach", bare feet squashed "like shoes too small"): Cloud's animation puts Cloud's
+          // POSITIONS on every bone it drives, not just the face - legs, feet, toes, spine, arms, hands (log: 103 bones on
+          // Zack). So the fix covers the whole body: Zack's foot is 3-4 cm longer, his shin ~6 cm, and both were squeezed to
+          // Cloud's. Tester: "much better". (Testing: {"pos":"head"} in ffec/ffec-drawtest.json = the face only, as before.)
+          var tcp = (typeof testConf === "function" && testConf()) || {}, root = tcp.pos === "head" ? head : model;
+          var bones = findAll(root, function (n) { return !/^phy_|\(Clone\)|^pfb_/i.test(n); }, []), info = [];
           bones.forEach(function (b) {
             var nm = nameOf(b), cb = findDeep(origT, function (n) { return n === nm; }); if (!cb) return;
             var own = v3(b.method("get_localPosition").invoke()), cl = v3(cb.method("get_localPosition").invoke());
@@ -97,7 +102,7 @@
             eyes.push({ t: b, d: d, own: own, last: null, nm: nm, moved: 0 });
             info.push(nm + " " + d.map(function (x) { return x.toFixed(4); }).join("/"));
           });
-          if (eyeLogs++ < 8) wlog("eye fix: head " + nameOf(head) + ", " + bones.length + " bones under it, " + eyes.length + " differ from Cloud's: " + eyes.map(function (e) { return e.nm; }).join(", "));
+          if (eyeLogs++ < 8) wlog("eye fix (" + (root === head ? "face" : "whole body") + "): head " + nameOf(head) + ", " + bones.length + " bones under it, " + eyes.length + " differ from Cloud's: " + eyes.map(function (e) { return e.nm; }).join(", "));
         };
         try {
           var swr = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
@@ -125,6 +130,58 @@
             } catch (err) { eyes = []; wlog("! eye fix: " + err); }
           } });
         } catch (e) { wlog("! eye fix hook: " + e); }
+        // 11-18 (tester: Zack "Tropical Beach", bare feet, twisted foot / curled toes): Cloud's animation writes Cloud's
+        // absolute local ROTATIONS, which drops another rig's own rest tilt (Zack's rest foot ~12 deg off Cloud's identity;
+        // toe and thigh differ too). Each frame a leg bone the animation rotated gets the standard retarget:
+        // own rest * inverse(Cloud's rest) * animation ("pre"; "post" = animation * inverse(Cloud's rest) * own rest).
+        // Tried 11-18, did not fix it (feet still squashed; "post" made him float): OFF unless the test file asks for it.
+        // Testing: ffec/ffec-drawtest.json {"legs":"pre"|"post"|"off","bones":"<regex on the bone name>","diag":true}
+        var testConf = function () { try { return JSON.parse(File.readAllText(GD + "/ffec-drawtest.json")); } catch (e) { return null; } };
+        var LEGB = "^(left|right)_(upleg|leg|foot|toe)$", legs = [], legGen = -1, legMode = "off";
+        var q4 = function (q) { return [q.field("x").value, q.field("y").value, q.field("z").value, q.field("w").value]; };
+        var qmul = function (a, b) { return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                                             a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]]; };
+        var qinv = function (a) { return [-a[0], -a[1], -a[2], a[3]]; };
+        var qdiff = function (a, b) { return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) + Math.abs(a[3] - b[3]); };
+        var f3 = function (v) { return v.map(function (x) { return x.toFixed(3); }).join(","); };
+        var setupLegs = function (model, origT) {
+          legs = []; legGen = gen;
+          var tc = testConf() || {}; legMode = tc.legs || "off";   // off by default: the squashed feet were positions (above), not rotations
+          var rx = new RegExp(tc.bones || LEGB);
+          if (tc.diag) try {
+            findAll(model, function (n) { return /foot|toe|leg|knee|ankle|heel|thigh|calf|hip/i.test(n) && !/^phy_/.test(n); }, []).forEach(function (b) {
+              var bn = nameOf(b), cb = findDeep(origT, function (n) { return n === bn; });
+              wlog("bone " + bn + (cb ? " rot " + f3(q4(b.method("get_localRotation").invoke())) + " vs Cloud " + f3(q4(cb.method("get_localRotation").invoke())) +
+                   " pos " + f3(v3(b.method("get_localPosition").invoke())) + " vs " + f3(v3(cb.method("get_localPosition").invoke())) : " (not in Cloud's rig)"));
+            });
+          } catch (e) { wlog("! bone check: " + e); }
+          if (legMode === "off") { wlog("leg fix: off (test)"); return; }
+          findAll(model, function (n) { return rx.test(n); }, []).forEach(function (b) {
+            var bn = nameOf(b), cb = findDeep(origT, function (n) { return n === bn; }); if (!cb) return;
+            var own = q4(b.method("get_localRotation").invoke()), cl = q4(cb.method("get_localRotation").invoke());
+            var fix = legMode === "post" ? qmul(qinv(cl), own) : qmul(own, qinv(cl));
+            if (qdiff(fix, [0, 0, 0, 1]) < 1e-4) return;
+            legs.push({ t: b, fix: fix, last: null, nm: bn });
+          });
+          wlog("leg fix (" + legMode + "): " + legs.map(function (l) { return l.nm; }).join(", "));
+        };
+        try {
+          var swr2 = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
+          Interceptor.attach(swr2.virtualAddress, { onEnter: function () {
+            if (!legs.length) return;
+            if (legGen !== gen) { legs = []; return; }
+            try {
+              for (var i = 0; i < legs.length; i++) {
+                var L = legs[i]; if (!alive(L.t)) { legs = []; return; }
+                var lr = L.t.method("get_localRotation").invoke(), c = q4(lr);
+                if (L.last && qdiff(c, L.last) < 1e-7) continue;          // not animated since our last write
+                var n = legMode === "post" ? qmul(c, L.fix) : qmul(L.fix, c);
+                lr.field("x").value = n[0]; lr.field("y").value = n[1]; lr.field("z").value = n[2]; lr.field("w").value = n[3];
+                L.t.method("set_localRotation").invoke(lr); L.last = n;
+              }
+            } catch (err) { legs = []; wlog("! leg fix: " + err); }
+          } });
+        } catch (e) { wlog("! leg fix hook: " + e); }
         // ---- the giant. A variant's model is its enemy 3D asset data's prefab (data/enemy/3d/dat_asset_enemy<id>.asset);
         // it has the intro Iron Giant's skeleton, so the timeline's Iron Giant animation track is bound to the new model's
         // Animator (and any track on the old object to the new one), and the old giant's meshes are hidden.
@@ -219,6 +276,8 @@
           who = c.who[Math.floor(Math.random() * c.who.length)];
           var d = DATA[who], pr = d.pairs[Math.floor(Math.random() * d.pairs.length)];
           outfit = pr[0]; weapon = c.mode === "mix" ? d.swords[Math.floor(Math.random() * d.swords.length)] : pr[1];
+          // testing only: ffec/ffec-drawtest.json {"who":20,"outfit":20006,"weapon":20003} pins one outfit + sword
+          var tc = testConf(); if (tc && DATA[tc.who] && tc.outfit) { who = tc.who; outfit = tc.outfit; weapon = tc.weapon || weapon; wlog("test pin: " + JSON.stringify(tc)); }
           try {
             var cp = charPath.invoke(who, outfit).content || "";
             wlog("draw: " + nameOfChar(who) + " outfit " + outfit + " path " + JSON.stringify(cp));
@@ -271,6 +330,7 @@
                 wlog("fit " + nameOfChar(who) + ": " + shared + "/" + total + " of Cloud's bones by name; animators " + JSON.stringify(av) + (miss.length ? "; missing e.g. " + miss.join(", ") : ""));
               } catch (e) { wlog("! fit: " + e); }
               if (who !== 1) try { setupEyes(model, origT); } catch (e) { wlog("! eye fix setup: " + e); }
+              if (who !== 1) try { setupLegs(model, origT); } catch (e) { wlog("! leg fix setup: " + e); }
               try {
                 var aT = I.domain.assembly("UnityEngine.AnimationModule").image.class("UnityEngine.Animator").type.object;
                 compsOf(model, aT).forEach(function (x) { x.method("set_cullingMode").invoke(0); });
