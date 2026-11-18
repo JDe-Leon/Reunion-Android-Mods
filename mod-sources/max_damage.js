@@ -1240,6 +1240,30 @@
           } catch (e) { dlog("co-op: ! speed button: " + e); }
         } });
       })();
+      // 11-18: the host's co-op fight runs at 1x. Trace: the host's ATB filled twice as fast as the guest's (2.0 s of game
+      // time per real second). The host's fight is a local one, so BattleSystem.ApplyBattleSpeedIndex applied the
+      // player's saved battle speed (x2) to the Event time layer; a server-run co-op fight has no speed and the guest runs
+      // at 1x. In a hosted co-op fight the game's own BattleSystem.ResetEventTime puts it back to 1x right after. The
+      // saved setting is not changed (solo fights keep it). "coophostspeed": true keeps the host's speed. Same on iOS (B14).
+      (function () {
+        var BS = cls("Command.Battle.BattleSystem");
+        var ap = BS.methods.filter(function (m) { return m.name === "ApplyBattleSpeedIndex" && m.parameterCount === 0; })[0];
+        var rs = BS.methods.filter(function (m) { return m.name === "ResetEventTime" && m.parameterCount === 0; })[0];
+        if (!ap || !rs) { dlog("co-op: ! host 1x speed not installed (ApplyBattleSpeedIndex " + !!ap + ", ResetEventTime " + !!rs + ")"); return; }
+        var reset = new NativeFunction(rs.virtualAddress, "void", ["pointer", "pointer"]), nLog = 0;
+        var keep = function () { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).coophostspeed === true; } catch (e) { return false; } };
+        Interceptor.attach(ap.virtualAddress, {
+          onEnter: function (a) { this.bs = a[0]; },
+          onLeave: function () {
+            try {
+              if (!(hostFight && iAmHost) || keep()) return;
+              reset(this.bs, rs.handle);
+              if (nLog++ < 6) dlog("co-op: HOST: battle speed kept at 1x for the co-op fight");
+            } catch (e) { dlog("co-op: ! host 1x speed: " + e); }
+          }
+        });
+        dlog("co-op: host 1x speed installed");
+      })();
       // 11-18: guests can change stance. TacticsCommandEntity.CheckCancel drops a stance change unless its character is
       // the *current* control character, and "current" means this game's own player: on the host a guest's character
       // never is, so every guest stance change was dropped (on every host). While the host checks a guest's stance
@@ -1326,6 +1350,41 @@
         } });
         if (tap) Interceptor.attach(tap.virtualAddress, { onLeave: function () { if (done && done.used && !done.tapped) { done.tapped = true; done.used = false; } replay("skip tapped late"); } });
         dlog("co-op: late-guest skip installed (tap handler " + (tap ? tap.name : "not found") + ")");
+      })();
+      // 11-18: co-op timing trace (a guest's attack animation came ~2 s after its target had died, iPad host). In a co-op
+      // fight, host or guest, every command this game runs is logged with its number, type, owner (character unique id)
+      // and player, and every player input as it is queued (requestIndex >= 0). The same numbers on two devices line up
+      // the host's and the guest's timelines. Logged as "co-op: [trace]"; at most 1500 lines a fight.
+      // Off unless "cooptrace": true. Same trace on iOS (ffec-coopfight-logic.js B12).
+      (function () {
+        var CEk = cls("Command.Battle.CommandEntity"), CMk = cls("Command.Battle.CommandManager");
+        var off = function (n) { for (var k = CEk; k; k = k.parent) { var f = k.fields.filter(function (x) { return x.name === n; })[0]; if (f) return f.offset; } return -1; };
+        var oO = off("<OwnerId>k__BackingField"), oU = off("<BattleUserId>k__BackingField"), oR = off("<RequestIndex>k__BackingField"), oX = off("<ExecuteNumber>k__BackingField");
+        if (oO < 0 || oU < 0 || oR < 0 || oX < 0) { dlog("co-op: ! trace not installed (CommandEntity fields)"); return; }
+        var trOn = function () { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).cooptrace === true; } catch (e) { return false; } };
+        var names = {}, n = 0, on = false, t0 = 0;
+        var nameOf = function (p) { var k = p.readPointer().toString(); if (!names[k]) { try { names[k] = new I.Object(p).class.name.replace(/CommandEntity$/, ""); } catch (e) { names[k] = "?"; } } return names[k]; };
+        var line = function (what, p) {
+          if (!on || n >= 1500) return;
+          n++;
+          dlog("co-op: [trace] +" + (Date.now() - t0) + " " + what + " #" + p.add(oX).readS32() + " " + nameOf(p) + " owner " + p.add(oO).readS32() +
+            " user " + p.add(oU).readS64().toString().slice(-4) + " req " + p.add(oR).readS32() + (n === 1500 ? " (no more this fight)" : ""));
+        };
+        Interceptor.attach(cls("Command.Battle.BattleSceneBehaviour").method("OnBeginExecute").virtualAddress, { onEnter: function () {
+          on = !alone() && trOn(); n = 0; t0 = Date.now();
+          if (on) dlog("co-op: [trace] fight start; times are ms from here, user = last 4 digits");
+        } });
+        CEk.methods.filter(function (m) { return m.name === "Invoke" && m.parameterCount === 0; }).forEach(function (m) {
+          Interceptor.attach(m.virtualAddress, { onEnter: function (a) {
+            try { line("run", a[0]); if (on && nameOf(a[0]) === "BattleEnd") setTimeout(function () { on = false; }, 3000); } catch (e) {}
+          } });
+        });
+        CMk.methods.filter(function (m) { return (m.name === "Add" && m.parameterCount === 2) || m.name === "AddSendingCommandEntityLocal" || m.name === "AddReserveEntitiesLocal"; }).forEach(function (m) {
+          Interceptor.attach(m.virtualAddress, { onEnter: function (a) {
+            try { if (on && !a[1].isNull() && a[1].add(oR).readS32() >= 0) line("input " + m.name, a[1]); } catch (e) {}
+          } });
+        });
+        dlog("co-op: trace installed");
       })();
       dlog("co-op: host mode ready (switch coophost: " + hostOn() + ")");
     } catch (e) { dlog("co-op: ! host mode not installed: " + (e.stack || e)); }
