@@ -12,6 +12,7 @@ the Reunion app, plus the app-side patcher changes that inject it.
 | `bundled/ffec-mods.js` | the shipped bundle (build output) |
 | `app-changes/` | `GamePatcher.java` / `GameSetup.kt` changes to the Reunion app (`reunion-1.7/` = current) |
 | `deprotect-src/` | decompiled init classes used to understand/strip the protection |
+| `tools/ffec_text.py` | offline lookup of game text / master data (costume, weapon, character names and ids); key read locally, never stored |
 | `HANDOFF.md`, `COOP-TITLES-AND-LOBBY.md` | notes |
 
 ## Build

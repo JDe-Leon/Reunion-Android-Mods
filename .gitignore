@@ -10,6 +10,7 @@
 !/mod-sources/
 !/app-changes/
 !/deprotect-src/
+!/tools/
 !/bundled/
 /bundled/*
 !/bundled/ffec-mods.js
