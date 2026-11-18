@@ -143,8 +143,9 @@
         }
         // AdjustSizeAndPosition runs when the bar is built and when max ATB changes; Setup too, in case a build path
         // sizes the bar without it (fix() is idempotent, so both firing is fine)
-        // 10 is the cap (tester 10-04): the add-on gauge never shows more than 3 on top of the base 7
-        var CAP = 3, realMax = {}, capLogs = 0;
+        // no cap (11-18): 10 was the most the game gave on 10-04 (cap 3 on top of the base 7); sub-weapons now give up to
+        // 14, and the cap cut those off at 10. Same as the iOS port. The cap code stays, inert, should a limit be wanted again.
+        var CAP = Infinity, realMax = {}, capLogs = 0;
         var Add = I.domain.assembly("Assembly-CSharp").image.class("Command.Battle.AddAtbGaugePresenter");
         Interceptor.attach(Add.method("Refresh", 1).virtualAddress, {
           onEnter: function (args) {
