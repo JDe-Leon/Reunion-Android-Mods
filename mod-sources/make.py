@@ -554,6 +554,6 @@ sub('''          moved = {}; compacted = {}; NMC = {};
           if (globalThis.__ffecIconRowsClear) globalThis.__ffecIconRowsClear();
           ilog("battle over: its objects let go");''')
 
-for x in ['buff_timers.js', 'atb_spacing.js', 'lb_skip.js', 'battle_turbo.js', 'draw_outfit.js', 'stamp_sheet.js', 'notices.js', 'party_share.js', 'max_damage.js', 'story_scenes.js', 'story_extras.js', 'menu_mods.js']: m = m + '\n' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), x), encoding='utf-8').read()
+for x in ['buff_timers.js', 'atb_spacing.js', 'lb_skip.js', 'battle_turbo.js', 'draw_outfit.js', 'stamp_sheet.js', 'notices.js', 'party_share.js', 'home_music.js', 'max_damage.js', 'story_scenes.js', 'story_extras.js', 'menu_mods.js']: m = m + '\n' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), x), encoding='utf-8').read()
 open(out, 'w', encoding='utf-8', newline='\n').write(IL_MODULE + bridge + '\ninit_dist();\nbootLog("[ffec] bridge loaded");\n' + DIAG + m)
 print('ok', len(bridge), len(m))
