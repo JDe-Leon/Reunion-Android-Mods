@@ -25,7 +25,7 @@
     var j = {}; try { j = JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) {}
     // 11-04 (tester): every swordsman switched on is in the pool, one picked at random per intro; nothing on: Cloud
     var who = WHO.filter(function (w) { return w[3] ? j[w[0]] !== false : j[w[0]] === true; }).map(function (w) { return w[1]; });
-    cfg = { mode: j.drawoutfitmix === true ? "mix" : j.drawoutfit !== false ? "pair" : null, who: who.length ? who : [1] };
+    cfg = { mode: j.drawoutfitmix === true ? "mix" : j.drawoutfit !== false ? "pair" : null, who: who.length ? who : [1], force: typeof j.drawforce === "string" ? j.drawforce : "" };
     return cfg;
   }
   var nameOfChar = function (id) { var w = WHO.filter(function (x) { return x[1] === id; })[0]; return w ? w[2] : "ch" + id; };
@@ -139,8 +139,34 @@
         var hairR = [], hairRGen = -1, hairRFrames = 0, hairRLogs = 0, hairRFixed = [], SPRK = undefined;
         var q4h = function (q) { return [q.field("x").value, q.field("y").value, q.field("z").value, q.field("w").value]; };
         var qAngH = function (x, y) { var d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2] + x[3] * y[3]; return 2 * Math.acos(Math.min(1, Math.abs(d))); };
-        var setupHairRest = function (model) {
-          hairR = []; hairRGen = gen; hairRFrames = 0; hairRFixed = [];
+        // 11-19 (tester log, PC 2.2, Zack 20016: "phy_hair01_01 142 deg (no Spring), phy_hair01_02 127 deg (no Spring)"):
+        // the bang roots are plain bones - Cloud's animation sets them to Cloud's bang angle every frame. Hair bones without
+        // a Spring that share a name with Cloud's are held at the outfit's own rest: right before the springs run
+        // (SpringManager.ManualUpdate, which LateUpdate calls) and again before drawing. Same as PC 2.3.
+        var hairH = [], hairHMax = 0, hairHHooked = false;
+        var holdH = function () {
+          for (var i = 0; i < hairH.length; i++) {
+            var h = hairH[i]; if (!alive(h.t)) { hairH = []; return; }
+            var q = h.t.method("get_localRotation").invoke(), c = q4h(q), ang = qAngH(c, h.rest);
+            if (ang < 0.5 * Math.PI / 180) continue;
+            if (ang > hairHMax) hairHMax = ang;
+            q.field("x").value = h.rest[0]; q.field("y").value = h.rest[1]; q.field("z").value = h.rest[2]; q.field("w").value = h.rest[3];
+            h.t.method("set_localRotation").invoke(q);
+          }
+        };
+        var hookHoldH = function () {
+          if (hairHHooked) return; hairHHooked = true;
+          var SM = null, n = 0; I.domain.assemblies.forEach(function (asm) { if (SM) return; try { var k = asm.image.tryClass("SpringBone.SpringManager"); if (k) SM = k; } catch (e) {} });
+          if (SM) // ManualUpdate only: LateUpdate is a tiny stub that tail-calls it (iOS: mov w1,#1 ; b ManualUpdate, 8 bytes - too
+          // short to hook safely), so this one hook covers both
+          [["ManualUpdate", 1]].forEach(function (d) {
+            var m = SM.tryMethod(d[0], d[1]); if (!m) return;
+            try { Interceptor.attach(m.virtualAddress, { onEnter: function () { if (hairH.length && hairRGen === gen) try { holdH(); } catch (e) { hairH = []; } } }); n++; } catch (e) { wlog("! hair hold hook " + d[0] + ": " + e); }
+          });
+          wlog("hair hold: " + (n ? "before the springs run (" + n + " SpringManager hook(s))" : "before drawing only"));
+        };
+        var setupHairRest = function (model, origT) {
+          hairR = []; hairRGen = gen; hairRFrames = 0; hairRFixed = []; hairH = []; hairHMax = 0;
           if (who === 1) return;
           if (SPRK === undefined) { SPRK = null; I.domain.assemblies.forEach(function (asm) { if (SPRK) return; try { var k = asm.image.tryClass("SpringBone.Spring"); if (k) SPRK = k; } catch (e) {} }); }
           var dlr = SPRK && SPRK.tryField("_defaultLocalRotation");
@@ -152,14 +178,25 @@
             } catch (e) {}
           });
           if (hairRLogs++ < 8) wlog("hair rest fix: " + hairR.length + " hair springs (offset 0x" + dlr.offset.toString(16) + ")");
+          try {
+            var sprung = {}; hairR.forEach(function (h) { sprung[h.nm] = 1; });
+            var cn = namesDeep(origT, {});
+            findAll(model, function (n) { return /^phy_hair/i.test(n); }, []).forEach(function (t) {
+              var nm = nameOf(t); if (sprung[nm] || !cn[nm]) return;
+              hairH.push({ t: t, rest: q4h(t.method("get_localRotation").invoke()), nm: nm });
+            });
+            if (hairH.length) hookHoldH();
+            if (hairRLogs++ < 8) wlog("hair hold: " + hairH.length + " hair bone(s) without a Spring, held at the outfit's own rest" + (hairH.length ? " (" + hairH.map(function (h) { return h.nm; }).slice(0, 10).join(", ") + ")" : ""));
+          } catch (e) { wlog("! hair hold setup: " + e); }
         };
         try {
           var swrH = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
           Interceptor.attach(swrH.virtualAddress, { onEnter: function () {
-            if (!hairR.length) return;
-            if (hairRGen !== gen) { hairR = []; return; }
+            if (!hairR.length && !hairH.length) return;
+            if (hairRGen !== gen) { hairR = []; hairH = []; return; }
             try {
               hairRFrames++;
+              if (hairH.length) { holdH(); if (hairRFrames === 90 && hairRLogs++ < 8) wlog("hair hold: 1.5 s in, the held bone(s) had been turned up to " + (hairHMax * 180 / Math.PI).toFixed(0) + " deg off their own rest (0 = the animation left them alone)"); }
               for (var i = 0; i < hairR.length; i++) {
                 var h = hairR[i]; if (!alive(h.c)) { hairR = []; return; }
                 var p = h.p, d = [p.readFloat(), p.add(4).readFloat(), p.add(8).readFloat(), p.add(12).readFloat()];
@@ -316,6 +353,11 @@
           var c = conf(); if (!c.mode) return;
           who = c.who[Math.floor(Math.random() * c.who.length)];
           var d = DATA[who], pr = d.pairs[Math.floor(Math.random() * d.pairs.length)];
+          // testing (as PC): "drawforce": "<character>:<outfit>" (e.g. "20:20016") picks that character and outfit every time
+          if (c.force) {
+            var fm = /^(\d+):(\d+)$/.exec(c.force), fd = fm && DATA[+fm[1]], fp = fd && fd.pairs.filter(function (x) { return x[0] === +fm[2]; })[0];
+            if (fp) { who = +fm[1]; d = fd; pr = fp; wlog("drawforce " + c.force); } else wlog("drawforce " + JSON.stringify(c.force) + " - no such character:outfit, ignored");
+          }
           outfit = pr[0]; weapon = c.mode === "mix" ? d.swords[Math.floor(Math.random() * d.swords.length)] : pr[1];
           // testing only: ffec/ffec-drawtest.json {"who":20,"outfit":20006,"weapon":20003} pins one outfit + sword
           var tc = testConf(); if (tc && DATA[tc.who] && tc.outfit) { who = tc.who; outfit = tc.outfit; weapon = tc.weapon || weapon; wlog("test pin: " + JSON.stringify(tc)); }
@@ -372,7 +414,7 @@
               } catch (e) { wlog("! fit: " + e); }
               if (who !== 1) try { setupEyes(model, origT); } catch (e) { wlog("! eye fix setup: " + e); }
               if (who !== 1) try { setupLegs(model, origT); } catch (e) { wlog("! leg fix setup: " + e); }
-              if (who !== 1) try { setupHairRest(model); } catch (e) { wlog("! hair rest fix setup: " + e); }
+              if (who !== 1) try { setupHairRest(model, origT); } catch (e) { wlog("! hair rest fix setup: " + e); }
               try {
                 var aT = I.domain.assembly("UnityEngine.AnimationModule").image.class("UnityEngine.Animator").type.object;
                 compsOf(model, aT).forEach(function (x) { x.method("set_cullingMode").invoke(0); });

@@ -5650,7 +5650,7 @@ setTimeout(function () {
     var j = {}; try { j = JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) {}
     // 11-04 (tester): every swordsman switched on is in the pool, one picked at random per intro; nothing on: Cloud
     var who = WHO.filter(function (w) { return w[3] ? j[w[0]] !== false : j[w[0]] === true; }).map(function (w) { return w[1]; });
-    cfg = { mode: j.drawoutfitmix === true ? "mix" : j.drawoutfit !== false ? "pair" : null, who: who.length ? who : [1] };
+    cfg = { mode: j.drawoutfitmix === true ? "mix" : j.drawoutfit !== false ? "pair" : null, who: who.length ? who : [1], force: typeof j.drawforce === "string" ? j.drawforce : "" };
     return cfg;
   }
   var nameOfChar = function (id) { var w = WHO.filter(function (x) { return x[1] === id; })[0]; return w ? w[2] : "ch" + id; };
@@ -5764,8 +5764,34 @@ setTimeout(function () {
         var hairR = [], hairRGen = -1, hairRFrames = 0, hairRLogs = 0, hairRFixed = [], SPRK = undefined;
         var q4h = function (q) { return [q.field("x").value, q.field("y").value, q.field("z").value, q.field("w").value]; };
         var qAngH = function (x, y) { var d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2] + x[3] * y[3]; return 2 * Math.acos(Math.min(1, Math.abs(d))); };
-        var setupHairRest = function (model) {
-          hairR = []; hairRGen = gen; hairRFrames = 0; hairRFixed = [];
+        // 11-19 (tester log, PC 2.2, Zack 20016: "phy_hair01_01 142 deg (no Spring), phy_hair01_02 127 deg (no Spring)"):
+        // the bang roots are plain bones - Cloud's animation sets them to Cloud's bang angle every frame. Hair bones without
+        // a Spring that share a name with Cloud's are held at the outfit's own rest: right before the springs run
+        // (SpringManager.ManualUpdate, which LateUpdate calls) and again before drawing. Same as PC 2.3.
+        var hairH = [], hairHMax = 0, hairHHooked = false;
+        var holdH = function () {
+          for (var i = 0; i < hairH.length; i++) {
+            var h = hairH[i]; if (!alive(h.t)) { hairH = []; return; }
+            var q = h.t.method("get_localRotation").invoke(), c = q4h(q), ang = qAngH(c, h.rest);
+            if (ang < 0.5 * Math.PI / 180) continue;
+            if (ang > hairHMax) hairHMax = ang;
+            q.field("x").value = h.rest[0]; q.field("y").value = h.rest[1]; q.field("z").value = h.rest[2]; q.field("w").value = h.rest[3];
+            h.t.method("set_localRotation").invoke(q);
+          }
+        };
+        var hookHoldH = function () {
+          if (hairHHooked) return; hairHHooked = true;
+          var SM = null, n = 0; I.domain.assemblies.forEach(function (asm) { if (SM) return; try { var k = asm.image.tryClass("SpringBone.SpringManager"); if (k) SM = k; } catch (e) {} });
+          if (SM) // ManualUpdate only: LateUpdate is a tiny stub that tail-calls it (iOS: mov w1,#1 ; b ManualUpdate, 8 bytes - too
+          // short to hook safely), so this one hook covers both
+          [["ManualUpdate", 1]].forEach(function (d) {
+            var m = SM.tryMethod(d[0], d[1]); if (!m) return;
+            try { Interceptor.attach(m.virtualAddress, { onEnter: function () { if (hairH.length && hairRGen === gen) try { holdH(); } catch (e) { hairH = []; } } }); n++; } catch (e) { wlog("! hair hold hook " + d[0] + ": " + e); }
+          });
+          wlog("hair hold: " + (n ? "before the springs run (" + n + " SpringManager hook(s))" : "before drawing only"));
+        };
+        var setupHairRest = function (model, origT) {
+          hairR = []; hairRGen = gen; hairRFrames = 0; hairRFixed = []; hairH = []; hairHMax = 0;
           if (who === 1) return;
           if (SPRK === undefined) { SPRK = null; I.domain.assemblies.forEach(function (asm) { if (SPRK) return; try { var k = asm.image.tryClass("SpringBone.Spring"); if (k) SPRK = k; } catch (e) {} }); }
           var dlr = SPRK && SPRK.tryField("_defaultLocalRotation");
@@ -5777,14 +5803,25 @@ setTimeout(function () {
             } catch (e) {}
           });
           if (hairRLogs++ < 8) wlog("hair rest fix: " + hairR.length + " hair springs (offset 0x" + dlr.offset.toString(16) + ")");
+          try {
+            var sprung = {}; hairR.forEach(function (h) { sprung[h.nm] = 1; });
+            var cn = namesDeep(origT, {});
+            findAll(model, function (n) { return /^phy_hair/i.test(n); }, []).forEach(function (t) {
+              var nm = nameOf(t); if (sprung[nm] || !cn[nm]) return;
+              hairH.push({ t: t, rest: q4h(t.method("get_localRotation").invoke()), nm: nm });
+            });
+            if (hairH.length) hookHoldH();
+            if (hairRLogs++ < 8) wlog("hair hold: " + hairH.length + " hair bone(s) without a Spring, held at the outfit's own rest" + (hairH.length ? " (" + hairH.map(function (h) { return h.nm; }).slice(0, 10).join(", ") + ")" : ""));
+          } catch (e) { wlog("! hair hold setup: " + e); }
         };
         try {
           var swrH = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
           Interceptor.attach(swrH.virtualAddress, { onEnter: function () {
-            if (!hairR.length) return;
-            if (hairRGen !== gen) { hairR = []; return; }
+            if (!hairR.length && !hairH.length) return;
+            if (hairRGen !== gen) { hairR = []; hairH = []; return; }
             try {
               hairRFrames++;
+              if (hairH.length) { holdH(); if (hairRFrames === 90 && hairRLogs++ < 8) wlog("hair hold: 1.5 s in, the held bone(s) had been turned up to " + (hairHMax * 180 / Math.PI).toFixed(0) + " deg off their own rest (0 = the animation left them alone)"); }
               for (var i = 0; i < hairR.length; i++) {
                 var h = hairR[i]; if (!alive(h.c)) { hairR = []; return; }
                 var p = h.p, d = [p.readFloat(), p.add(4).readFloat(), p.add(8).readFloat(), p.add(12).readFloat()];
@@ -5941,6 +5978,11 @@ setTimeout(function () {
           var c = conf(); if (!c.mode) return;
           who = c.who[Math.floor(Math.random() * c.who.length)];
           var d = DATA[who], pr = d.pairs[Math.floor(Math.random() * d.pairs.length)];
+          // testing (as PC): "drawforce": "<character>:<outfit>" (e.g. "20:20016") picks that character and outfit every time
+          if (c.force) {
+            var fm = /^(\d+):(\d+)$/.exec(c.force), fd = fm && DATA[+fm[1]], fp = fd && fd.pairs.filter(function (x) { return x[0] === +fm[2]; })[0];
+            if (fp) { who = +fm[1]; d = fd; pr = fp; wlog("drawforce " + c.force); } else wlog("drawforce " + JSON.stringify(c.force) + " - no such character:outfit, ignored");
+          }
           outfit = pr[0]; weapon = c.mode === "mix" ? d.swords[Math.floor(Math.random() * d.swords.length)] : pr[1];
           // testing only: ffec/ffec-drawtest.json {"who":20,"outfit":20006,"weapon":20003} pins one outfit + sword
           var tc = testConf(); if (tc && DATA[tc.who] && tc.outfit) { who = tc.who; outfit = tc.outfit; weapon = tc.weapon || weapon; wlog("test pin: " + JSON.stringify(tc)); }
@@ -5997,7 +6039,7 @@ setTimeout(function () {
               } catch (e) { wlog("! fit: " + e); }
               if (who !== 1) try { setupEyes(model, origT); } catch (e) { wlog("! eye fix setup: " + e); }
               if (who !== 1) try { setupLegs(model, origT); } catch (e) { wlog("! leg fix setup: " + e); }
-              if (who !== 1) try { setupHairRest(model); } catch (e) { wlog("! hair rest fix setup: " + e); }
+              if (who !== 1) try { setupHairRest(model, origT); } catch (e) { wlog("! hair rest fix setup: " + e); }
               try {
                 var aT = I.domain.assembly("UnityEngine.AnimationModule").image.class("UnityEngine.Animator").type.object;
                 compsOf(model, aT).forEach(function (x) { x.method("set_cullingMode").invoke(0); });
@@ -6469,7 +6511,8 @@ setTimeout(function () {
   var HOME = "bgm_ff7_087";
   var SETS = [["ff7","Final Fantasy VII",["001","002","003","004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","024","025","026","027","028","029","032","034","035","036","037","039","040","041","042","043","044","045","046","047","048","049","050","051","053","054","057","058","060","061","062","063","064","065","066","067","068","069","070","072","073","074","075","076","078","082","083","086","087"]],["cc","Crisis Core",["004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","025","026","027","028","029","030","032","033","034","035","036","037","038","040","041","042","043","044","045","046","047","050","052","053"]],["bc","Before Crisis",["001","002","003","004","005","006","007","008","009"]],["dc","Dirge of Cerberus",["001","008","010","012","014","016","018","019","020","021","022","023","024","025","026","027","033","034","036","037","038","040","041","042","043","052","053","060","062","064","066","067","068","070","071","072","073","075","079"]],["fs","The First Soldier",["002","003","004","005","006","007","008","009","010","011","012","013","014","016","017","019","020","021","022","023","024","026","027","028","029","030","031","032"]],["fs2","The First Soldier (2)",["001","002","003","004","005","006","007","008","009","010","011","012","013","014"]],["ev","Ever Crisis events",["001","002","003","004","006","007","009","010","012","014","015","017","018","020","021","023","024","025","026","027","028","029","030","031","032","034","035","036","037","038","039","040","041","044","045","046","047","048","050","051","052","053","054","055","056","057","058","059","063","064","065","066","067","071","072","074","078","079","080","081","082","083","084","086"]],["r01","Remake (r01)",["006","050","051","052","056","059","084","096","108","122","146","147"]],["r01i","Remake Intermission (r01i)",["03"]],["r01p","Remake (r01p)",["074"]],["r02","Rebirth (r02)",["021","074","151"]]];
   // the dropdown's entries: { label, cue ("" game's own, "mute", a cue; null = a set heading) }
-  var ENTRIES = [{ label: "Game default", cue: "" }, { label: "Silence", cue: "mute" }];
+  // 11-19: "Random" = a different track each time the home song starts (and again on picking Random)
+  var ENTRIES = [{ label: "Game default", cue: "" }, { label: "Silence", cue: "mute" }, { label: "Random", cue: "random" }];
   SETS.forEach(function (s) {
     ENTRIES.push({ label: "— " + s[1] + " —", cue: null });
     s[2].forEach(function (n) { ENTRIES.push({ label: s[0].toUpperCase() + " " + n + (s[0] + "_" + n === "ff7_087" ? " (home)" : ""), cue: "bgm_" + s[0] + "_" + n }); });
@@ -6483,8 +6526,15 @@ setTimeout(function () {
       var j = JSON.parse(File.readAllText(FF).replace(/^﻿/, ""));
       on = j.homemusic !== false;
       var v = typeof j.homemusictrack === "string" ? j.homemusictrack : "";
-      pick = v === "mute" || /^bgm_[a-z0-9_]+$/.test(v) ? v : "";
+      pick = v === "mute" || v === "random" || /^bgm_[a-z0-9_]+$/.test(v) ? v : "";
     } catch (e) {}
+  }
+  // Random: the rolled track (a different one from the last roll)
+  var randCue = "";
+  function roll() {
+    var all = ENTRIES.filter(function (e) { return e.cue && e.cue.indexOf("bgm_") === 0 && e.cue !== randCue; });
+    randCue = all[Math.floor(Math.random() * all.length)].cue;
+    return randCue;
   }
   function choice() { read(); return on ? pick : ""; }
   function save(v) {
@@ -6532,13 +6582,16 @@ setTimeout(function () {
           try {
             Interceptor.attach(m.virtualAddress, { onEnter: function (a) {
               try {
-                var cues = [], want = choice();
+                var cues = [], pickNow = choice(), want = pickNow === "random" ? randCue : pickNow;
                 for (var i = 0; i < n; i++) {
                   var k = classOf(a[i]); if (!k) continue;
                   if (k.equals(CRIH)) { if (!src || !src.handle.equals(a[i])) src = new I.Object(a[i]); continue; }
                   if (!k.equals(STR)) continue;
                   var s = new I.String(a[i]).content || ""; if (s.indexOf("bgm_") !== 0) continue;
                   cues.push(s);
+                  // Random: a new roll only when the rolled track isn't already playing - the game asks for the home song again on
+                  // screens that share it (11-19 tester: Events staging switched tracks; a fixed pick just carries on there)
+                  if (s === HOME && pickNow === "random" && (!randCue || playing !== randCue)) { want = roll(); wlog("random -> " + want); }
                   if (s === HOME && want && want !== "mute") { a[i] = mstr(want).handle; subAt = Date.now(); }
                 }
                 if (!cues.length) return;
@@ -6557,7 +6610,10 @@ setTimeout(function () {
         var PLAY7 = CRI.methods.filter(function (m) { return m.name === "Play" && m.parameters.length === 7 && m.parameters[1].name === "cueSheetName"; })[0];
         var tick = function () {
           if (!src) return;
-          var want = choice(), atom = null;
+          var pickNow = choice(), atom = null;
+          // Random picked while the home song plays (or picked again): a new roll now
+          if (pickNow === "random" && (live !== "random" || !randCue) && homeNow) { roll(); wlog("random -> " + randCue); try { showSet(randCue); } catch (e) {} }
+          var want = pickNow === "random" ? randCue : pickNow;
           try { atom = src.field("_criAtomSource").value; } catch (e) {}
           if (atom && !atom.isNull()) {
             if (homeNow && want === "mute") {
@@ -6566,10 +6622,10 @@ setTimeout(function () {
               if (v !== 0) atom.method("set_volume").invoke(0);
             } else if (heldVol !== null) { atom.method("set_volume").invoke(heldVol); wlog("volume back to " + heldVol); heldVol = null; }
           }
-          if (!homeNow || want === "mute") { live = want; return; }
+          if (!homeNow || want === "mute") { live = pickNow; return; }
           var target = want || HOME;
-          if (live === want || playing === target) { live = want; return; }
-          live = want;
+          if (live === pickNow || playing === target) { live = pickNow; return; }
+          live = pickNow;
           if (!PLAY7) { wlog("no Play(layer, cueSheetName, cueName, ...): the new pick plays next time"); return; }
           var layer = 0; try { layer = src.method("get_CurrentBgmLayer").invoke(); } catch (e) {}
           wlog("pick changed while the home song plays: " + playing + " -> " + target);
@@ -6670,9 +6726,8 @@ setTimeout(function () {
           box.handle.add(DP.field("_displayType").offset).writeS32(1);   // DropdownOption.DisplayType.Up
           var rt = go.method("get_transform").invoke();
           v2set(rt, "get_anchorMin", "set_anchorMin", 1, 0); v2set(rt, "get_anchorMax", "set_anchorMax", 1, 0); v2set(rt, "get_pivot", "set_pivot", 1, 0);
-          // up and left of the corner (tester: on a new account the beginner-missions bar along the bottom has its claim
-          // button there, and the Notices button is just above the corner)
-          v2set(rt, "get_anchoredPosition", "set_anchoredPosition", -124, 126.5);
+          // the bottom-right corner (11-19, tester's pick; the new-account guide-mission bar is raised above it instead, below)
+          v2set(rt, "get_anchoredPosition", "set_anchoredPosition", -26, 23.5);
           try { var ls = rt.method("get_localScale").invoke(); ls.field("x").value = 1; ls.field("y").value = 1; ls.field("z").value = 1; rt.method("set_localScale").invoke(ls); } catch (e) {}
           rt.method("SetAsLastSibling").invoke();
           // as tested 11-18: the copied fade groups fully visible, the list's own canvas drawn over Home
@@ -6691,6 +6746,25 @@ setTimeout(function () {
         var keepHome = function (a) { homeP = new I.Object(a[0]); alive(homeP); };
         Interceptor.attach(HOMEP.method("ScreenWillOpen").virtualAddress, { onEnter: keepHome });
         Interceptor.attach(HOMEP.method("OnOpenComplete").virtualAddress, { onEnter: keepHome });
+        // 11-19 (tester: the box in the corner covered the new-account guide-mission bar's claim button; the box should
+        // stay in the corner): the bar (GuideMissionPopupManager) is raised by "homemusicbarlift" (default 85) when it's
+        // set up, while the box is on. Once per bar: its GameObject's name is marked.
+        try {
+          var GMM = img.tryClass("Command.OutGame.GuideMission.GuideMissionPopupManager");
+          if (GMM) Interceptor.attach(GMM.method("Setup", 0).virtualAddress, { onEnter: function (a) { this.me = a[0]; }, onLeave: function () {
+            try {
+              read(); if (!on) return;
+              var o = new I.Object(this.me), go = o.method("get_gameObject").invoke(), nm = go.method("get_name").invoke().content || "";
+              if (/ \[ffec\]$/.test(nm)) return;
+              var lift = 85; try { var jl = JSON.parse(File.readAllText(FF).replace(/^\uFEFF/, "")).homemusicbarlift; if (typeof jl === "number" && jl >= 0 && jl < 400) lift = jl; } catch (e) {}
+              var rt = o.method("get_transform").invoke(), ap = rt.method("get_anchoredPosition").invoke(), y0 = ap.field("y").value;
+              ap.field("y").value = y0 + lift; rt.method("set_anchoredPosition").invoke(ap);
+              go.method("set_name").invoke(I.string(nm + " [ffec]"));
+              wlog("guide-mission bar raised " + lift + " above the box (y " + y0.toFixed(1) + " -> " + (y0 + lift).toFixed(1) + ")");
+            } catch (e) { wlog("! guide-mission bar: " + e); }
+          } });
+          else wlog("no GuideMissionPopupManager - guide-mission bar left as is");
+        } catch (e) { wlog("! guide-mission bar hook: " + e); }
         var lastSeen = "";
         var onTop = function () {
           var st = null, act = null, why = "";
@@ -6729,7 +6803,7 @@ setTimeout(function () {
           var la = ADDR.methods.filter(function (m) { return m.name === "LoadAssetAsync" && m.isGeneric && m.parameterCount === 1 && m.parameters[0].type.name === "System.Object"; })[0];
           addrLoad = la.inflate(core.class("UnityEngine.GameObject"));
         } catch (e) { wlog("! Addressables: " + e); }
-        wlog("ready (on=" + on + ", " + hooked + " BGM player methods, " + (ENTRIES.length - 2 - SETS.length) + " tracks)");
+        wlog("ready (on=" + on + ", " + hooked + " BGM player methods, " + (ENTRIES.length - 3 - SETS.length) + " tracks)");
       } catch (e) { wlog("NOT installed: " + (e.stack || e)); }
     });
   }
