@@ -9,7 +9,7 @@
 //  - The box: the game's own dropdown (Command.OutGame.DropdownPresenter), copied from the Story screen's chapter list
 //    (its prefab loaded from Addressables; see "the box" below), put in Home's ScreenCanvas, bottom-right, opened UPWARD
 //    (DropdownOption.DisplayType.Up = 1). Entries: Game default, Silence, then 11 sets (a greyed heading each) with
-//    their 287 tracks; the second label shows the set. Track list: Ed's tools/home_music.py (the game's asset list,
+//    their 286 tracks (dc_079, a 4-second sound, left out 11-24); the small label shows the code, the big one the title. Track list: Ed's tools/home_music.py (the game's asset list,
 //    revision 368). Tested 11-18 on a OnePlus 8 Pro: list, scrolling, picks switch the music at once.
 // ON unless "homemusic": false in ffec-features.json; the pick is "homemusictrack" ("" game's own, "mute", a cue).
 // Logged as [home-music].
@@ -19,13 +19,20 @@
   var nlog = 0;
   function wlog(s) { if (nlog++ > 400) return; try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [home-music] " + s + "\n"); f.close(); } catch (e) {} }
   var HOME = "bgm_ff7_087";
-  var SETS = [["ff7","Final Fantasy VII",["001","002","003","004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","024","025","026","027","028","029","032","034","035","036","037","039","040","041","042","043","044","045","046","047","048","049","050","051","053","054","057","058","060","061","062","063","064","065","066","067","068","069","070","072","073","074","075","076","078","082","083","086","087"]],["cc","Crisis Core",["004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","025","026","027","028","029","030","032","033","034","035","036","037","038","040","041","042","043","044","045","046","047","050","052","053"]],["bc","Before Crisis",["001","002","003","004","005","006","007","008","009"]],["dc","Dirge of Cerberus",["001","008","010","012","014","016","018","019","020","021","022","023","024","025","026","027","033","034","036","037","038","040","041","042","043","052","053","060","062","064","066","067","068","070","071","072","073","075","079"]],["fs","The First Soldier",["002","003","004","005","006","007","008","009","010","011","012","013","014","016","017","019","020","021","022","023","024","026","027","028","029","030","031","032"]],["fs2","The First Soldier (2)",["001","002","003","004","005","006","007","008","009","010","011","012","013","014"]],["ev","Ever Crisis events",["001","002","003","004","006","007","009","010","012","014","015","017","018","020","021","023","024","025","026","027","028","029","030","031","032","034","035","036","037","038","039","040","041","044","045","046","047","048","050","051","052","053","054","055","056","057","058","059","063","064","065","066","067","071","072","074","078","079","080","081","082","083","084","086"]],["r01","Remake (r01)",["006","050","051","052","056","059","084","096","108","122","146","147"]],["r01i","Remake Intermission (r01i)",["03"]],["r01p","Remake (r01p)",["074"]],["r02","Rebirth (r02)",["021","074","151"]]];
+  var SETS = [["ff7","Final Fantasy VII",["001","002","003","004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","024","025","026","027","028","029","032","034","035","036","037","039","040","041","042","043","044","045","046","047","048","049","050","051","053","054","057","058","060","061","062","063","064","065","066","067","068","069","070","072","073","074","075","076","078","082","083","086","087"]],["cc","Crisis Core",["004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","025","026","027","028","029","030","032","033","034","035","036","037","038","040","041","042","043","044","045","046","047","050","052","053"]],["bc","Before Crisis",["001","002","003","004","005","006","007","008","009"]],["dc","Dirge of Cerberus",["001","008","010","012","014","016","018","019","020","021","022","023","024","025","026","027","033","034","036","037","038","040","041","042","043","052","053","060","062","064","066","067","068","070","071","072","073","075"]],["fs","The First Soldier",["002","003","004","005","006","007","008","009","010","011","012","013","014","016","017","019","020","021","022","023","024","026","027","028","029","030","031","032"]],["fs2","The First Soldier (2)",["001","002","003","004","005","006","007","008","009","010","011","012","013","014"]],["ev","Ever Crisis events",["001","002","003","004","006","007","009","010","012","014","015","017","018","020","021","023","024","025","026","027","028","029","030","031","032","034","035","036","037","038","039","040","041","044","045","046","047","048","050","051","052","053","054","055","056","057","058","059","063","064","065","066","067","071","072","074","078","079","080","081","082","083","084","086"]],["r01","Remake (r01)",["006","050","051","052","056","059","084","096","108","122","146","147"]],["r01i","Remake Intermission (r01i)",["03"]],["r01p","Remake (r01p)",["074"]],["r02","Rebirth (r02)",["021","074","151"]]];
+  // track titles (Nyx's list ff7ec-bgm-ids.xlsx, Ed's audio-matched titles, battle-data matches, bgm-work audio matches); a track missing here shows "SET NNN"
+  var TITLES = {"bc_001":"Theme of Turks (BC-FFVII-Version)","bc_002":"Mission","bc_003":"Survive","bc_004":"Secret Action","bc_005":"Theme of Elfe","bc_006":"Black Beat","bc_007":"Desperate Crisis","bc_008":"Last Labyrinth","bc_009":"Rebirth","cc_004":"First Mission (from FFVII 'Opening - Bombing Mission')","cc_005":"Mako City","cc_006":"Vigilant Night","cc_007":"Encounter","cc_008":"CRISIS CORE Theme - Dreams and Honor","cc_009":"Last Order-Crisis Mix (from LAST ORDER FFVII)","cc_010":"The Terrible Truth","cc_011":"Roaming in the Afternoon Sun","cc_012":"Conflict","cc_013":"The Iron Beast","cc_014":"CRISIS CORE Theme - Under the Apple Tree","cc_015":"The Summoned (from FFVII 'Fight on!')","cc_016":"Burden to Bear","cc_017":"Timely Ambush (from FFVII 'Let the Battles Begin!')","cc_018":"Dark Suits (from FFVII 'Turks' Theme')","cc_019":"Pipes and Steel (from LAST ORDER FFVII)","cc_020":"Combat","cc_021":"CRISIS CORE Theme - The Scars That Remain","cc_022":"A Flower Blooming in the Slums (from FFVII 'Aerith's Theme')","cc_023":"Eyes the Color of the Sky","cc_025":"Anguish","cc_026":"March Through Harsh Terrain (from LAST ORDER FFVII)","cc_027":"A Moment of Camaraderie","cc_028":"Black Wing Unfurled","cc_029":"CRISIS CORE Theme - True Motives","cc_030":"No Honor Remains","cc_032":"Where Light Does Not Reach","cc_033":"New Developments","cc_034":"Mako Monopoly (from FFVII 'Shinra Company')","cc_035":"CRISIS CORE Theme - New Assignment","cc_036":"The Shrouded Village (from FFVII 'Heart of Anxiety')","cc_037":"Parting of Ways","cc_038":"The Ominous Mansion","cc_040":"Prelude to Destruction","cc_041":"Vengeance on the World (from FFVII 'One-Winged Angel')","cc_042":"Night of Seclusion","cc_043":"Duty and Friendship","cc_044":"CRISIS CORE Theme - Blazing Through the Battlefield","cc_045":"Escape into the Wasteland","cc_046":"Resolution","cc_047":"Wandering under the Moonlight","cc_050":"The Planet Has Become My Guardian","cc_052":"The Price of Freedom","cc_053":"Living Legacy","dc_001":"Flicker","dc_008":"Azul the Cerulean","dc_010":"Abhorrence Whirls","dc_012":"Undulation","dc_014":"Ten Year Reunion","dc_016":"Fight Tune \"Killing One Another\"","dc_018":"Memories with Lucrecia","dc_019":"Sneaky Cait Sith","dc_020":"Darkness","dc_021":"Lifestream","dc_022":"Rosso the Crimson","dc_023":"Mysterious Ninja","dc_024":"Ninja Girl of Wutai","dc_025":"Sudden Parting","dc_026":"Discovery in Sadness","dc_027":"A Proposal","dc_033":"Fight Tune \"Crimson Impact\"","dc_034":"Under a Full Moon","dc_036":"Transformation into Chaos","dc_037":"Splinter of Sadness","dc_038":"Deep Darkness of Shinra","dc_040":"Forgotten Tears","dc_041":"Fight Tune \"Messenger of the Dark\"","dc_042":"Awakening","dc_043":"Fight Tune \"The Immaculate\"","dc_052":"First Encounters","dc_053":"Dark Feelings","dc_060":"Bad Feeling","dc_062":"Immaculate Frenzy","dc_064":"Meeting in the Rain","dc_066":"Lucrecia's Research","dc_067":"Flying High","dc_068":"Pure Stream","dc_070":"Central Complex","dc_071":"Uncontrollable Darkness","dc_072":"True Beast","dc_073":"Crumbling Mind","dc_075":"Redeem the World","ff7_001":"The Prelude","ff7_002":"Opening - Bombing Mission","ff7_003":"Mako Reactor","ff7_004":"Anxiety","ff7_005":"Tifa's Theme","ff7_006":"Barret's Theme","ff7_007":"Hurry!","ff7_008":"Lurking in the Darkness","ff7_009":"Shinra, Inc","ff7_010":"Let the Battles Begin!","ff7_011":"Fanfare","ff7_012":"Flowers Blooming in the Church","ff7_013":"Turks' Theme","ff7_014":"Under the Rotting Pizza","ff7_015":"The Oppressed","ff7_016":"Honeybee Inn","ff7_017":"Who...Are You?","ff7_018":"Don of the Slums","ff7_019":"Infiltrating Shinra","ff7_020":"Fight On!","ff7_021":"Red XIII's Theme","ff7_022":"The Chase","ff7_023":"Dear to the Heart","ff7_024":"Main Theme of Final Fantasy VII","ff7_025":"On Our Way","ff7_026":"Good Night, Until Tomorrow","ff7_027":"On That Day, Five Years Ago","ff7_028":"Farm Boy","ff7_029":"Waltz de Chocobo","ff7_032":"In Search of the Man in Black","ff7_034":"Rufus' Welcoming Ceremony","ff7_035":"It's Hard to Stand on Both Feet!","ff7_036":"Trail of Blood","ff7_037":"J-E-N-O-V-A","ff7_039":"Costa del Sol","ff7_040":"Mark of a Traitor","ff7_041":"Mining Town","ff7_042":"Gold Saucer","ff7_043":"Cait Sith's Theme","ff7_044":"Desert Wasteland","ff7_045":"Cosmo Canyon","ff7_046":"Lifestream","ff7_047":"The Great Warrior","ff7_048":"Descendant of Shinobi","ff7_049":"Those Chosen by the Planet","ff7_050":"The Nightmare Begins","ff7_051":"Cid's Theme","ff7_053":"Wutai","ff7_054":"Stolen Materia","ff7_057":"Jackpot!","ff7_058":"Tango of Tears","ff7_060":"Words Drowned by Fireworks","ff7_061":"Forested Temple","ff7_062":"Listen to the Cries of the Planet","ff7_063":"Aerith's Theme","ff7_064":"Buried in Snow","ff7_065":"The North Cave","ff7_066":"Reunion","ff7_067":"Who... Am I?","ff7_068":"Shinra's Full-Scale Assault","ff7_069":"Attack of the Weapon","ff7_070":"The Highwind Takes to the Skies","ff7_072":"Provincial Town","ff7_073":"From the Edge of Despair","ff7_074":"Other Side of the Mountain","ff7_075":"Hurry Up!","ff7_076":"Launching a Dream into Space","ff7_078":"Open Your Heart","ff7_082":"Birth of a God","ff7_083":"One-Winged Angel","ff7_087":"FF7 Ever Crisis Title Theme","fs_002":"Battle Theme","fs_003":"Boss Battle Theme 1","fs_004":"Team Glenn","fs2_005":"The First Soldier Episode II Battle Theme","fs2_006":"The First Soldier Episode II Boss Battle Theme","fs2_007":"Blademaster Masamune","fs2_009":"Demon Masamune","fs2_011":"Spirit Demon Masamune","fs2_014":"Revenant Mother Alissa - JENOVA","fs_014":"Boss Battle Theme 2","fs_029":"Boss Battle Theme 3","ev_002":"A Resonant Waltz Battle","ev_009":"A Holiday Battle","ev_059":"The All Knowing Slime and the Thespian Soldier","ev_067":"Lightning Battle","ev_072":"2B & Pod 042 Battle","ev_086":"Ultimate Weapon Majeure Battle","ev_041":"Kefka EX Battle","r01_052":"Odin Battle","ff7_086":"Those Chosen by the Planet - Bell Only","fs_007":"The Rhadore Archipelago","fs_013":"The Professor","fs_011":"Observable Conclusions","fs_010":"Just Run!","fs_009":"The Orchard","fs_008":"A Total Lie","fs_006":"Rosen's Theme","fs_005":"Alone","fs_016":"Flow of Mana","fs_012":"Padapili Sea Cave","fs_019":"Rhadore - Main Island","fs_017":"Logues Ruins","fs_020":"Rhadoran Pursuit","fs_023":"One-Winged","fs_022":"Sunsin Cave","fs_026":"Cawpine Caverns","fs_021":"Battle Theme 2","fs_024":"Cries of the Planet","fs_027":"Grastia Path","fs_030":"Hanaja Hill","fs_032":"Buno D'rhad","fs_031":"Becoming a Hero","ev_001":"Pumpkin Fest","ev_014":"Happy New Year","ev_015":"Chocobo Theme Celebration","ev_029":"Knights of Judgment - Project Zero Remnant","ev_044":"Beach Festival","ev_045":"The Cetra's Story - Birth of the Destroyer","fs2_001":"The Forbidden Land","fs2_003":"Return","fs2_004":"The Looming Trials","fs2_008":"To Robio","fs2_010":"Memories of the Land","fs2_012":"The Abandoned Palace Gardens","fs2_013":"Scarlet Pavilion of Igara","fs_028":"Flames of Shinra Opposition","r02_074":"Sealed Memory","r01_006":"Mako Reactor 1 - Battle Edit","r01_050":"Tightrope","r01_051":"Maze of Scrap Metal","r01_056":"The Airbuster","r01_059":"The Turks: Reno","r01_084":"Hell House","r01_096":"Abzu","r01_108":"Eligor","r01_122":"Infinity's End","r01_146":"Rufus Shinra","r01_147":"The Arsenal","r01i_03":"Descendant of Shinobi - Battle Edit","ev_003":"A Place to Call Home","ev_004":"Fanfare (FFIX)","ev_006":"Beyond the Twilight","ev_007":"Black Waltz","ev_036":"Battle (FFVI)","ev_037":"Kefka","ev_038":"Terra's Theme","ev_039":"Searching for Friends","ev_046":"The Decisive Battle","ev_065":"The Promise","ev_066":"The Sunleth Waterscape","ev_081":"Separate Paths","ev_082":"Prelude to Final Fantasy XIII","ev_083":"Lightning's Theme","ev_084":"Sustained by Hate","ev_074":"For the Reunion","ev_079":"Divinity II","ev_080":"Advent - One-Winged Angel","ev_010":"Midnight Rendezvous","ev_023":"High Five","ev_024":"An Unforgettable Night","ev_057":"Let the Battles Begin! -Remake-","ev_021":"Materia Guardian","ev_058":"Battle Square - Musclehead Colosseum"};
   // the dropdown's entries: { label, cue ("" game's own, "mute", a cue; null = a set heading) }
   // 11-19: "Random" = a different track each time the home song starts (and again on picking Random)
   var ENTRIES = [{ label: "Game default", cue: "" }, { label: "Silence", cue: "mute" }, { label: "Random", cue: "random" }];
   SETS.forEach(function (s) {
     ENTRIES.push({ label: "— " + s[1] + " —", cue: null });
-    s[2].forEach(function (n) { ENTRIES.push({ label: s[0].toUpperCase() + " " + n + (s[0] + "_" + n === "ff7_087" ? " (home)" : ""), cue: "bgm_" + s[0] + "_" + n }); });
+    // the list shows a track's title (its code when it has none); the closed box shows the code and the title apart, below.
+    // (11-24: a code left-aligned beside the centred title in the list row didn't work - the row's text ignores line breaks.)
+    s[2].forEach(function (n) {
+      var k = s[0] + "_" + n, code = s[0].toUpperCase() + " " + n, t = TITLES[k], home = k === "ff7_087" ? " (home)" : "";
+      ENTRIES.push({ label: (t || code) + home, name: (t ? code + " " + t : code) + home, cue: "bgm_" + k });
+    });
   });
 
   // ---- switch + pick (ffec-features.json, read at most once a second; saved without touching the other keys)
@@ -122,7 +129,7 @@
           if (!src) return;
           var pickNow = choice(), atom = null;
           // Random picked while the home song plays (or picked again): a new roll now
-          if (pickNow === "random" && (live !== "random" || !randCue) && homeNow) { roll(); wlog("random -> " + randCue); try { showSet(randCue); } catch (e) {} }
+          if (pickNow === "random" && (live !== "random" || !randCue) && homeNow) { roll(); wlog("random -> " + randCue); try { showSet("random"); } catch (e) {} }
           var want = pickNow === "random" ? randCue : pickNow;
           try { atom = src.field("_criAtomSource").value; } catch (e) {}
           if (atom && !atom.isNull()) {
@@ -159,7 +166,7 @@
         var DI = UOBJ.methods.filter(function (m) { return m.name === "DestroyImmediate" && m.parameterCount === 1; })[0];
         var kidsOf = function (go, k) { return go.method("GetComponentsInChildren").overload("System.Type", "System.Boolean").invoke(k.type.object, true); };
         var nameOf = function (o) { return o.method("get_name").invoke().content || ""; };
-        var tpl = null, holder = null, parking = false, box = null, models = [], setLabel = null;
+        var tpl = null, holder = null, parking = false, box = null, models = [], setLabel = null, selLabel = null;
         var park = function (src) {
           if (tpl && alive(tpl)) return;
           if (!holder || !alive(holder)) {
@@ -183,7 +190,30 @@
         } });
         var v2set = function (rt, getter, setter, x, y) { var v = rt.method(getter).invoke(); v.field("x").value = x; v.field("y").value = y; rt.method(setter).invoke(v); };
         var setOf = function (cue) { var m = /^bgm_([a-z0-9]+)_/.exec(cue || ""); if (!m) return ""; var s = SETS.filter(function (x) { return x[0] === m[1]; })[0]; return s ? s[1] : ""; };
-        var showSet = function (cue) { if (setLabel && alive(setLabel)) try { setLabel.method("set_text").invoke(I.string(setOf(cue))); } catch (e) {} };
+        // the closed box (11-24, tester's layout): the small label shows the track's code ("FF7 001", or Game default / Silence /
+        // Random), the big one (Story's chapter name) its title, or its set when it has none; the open list keeps the titles
+        var codeOf = function (cue) { var m = /^bgm_([a-z0-9]+)_(\w+)$/.exec(cue || ""); if (m) return m[1].toUpperCase() + " " + m[2]; var e = ENTRIES.filter(function (x) { return x.cue === cue; })[0]; return e ? e.label : ""; };
+        var titleOf = function (cue) { return TITLES[(cue || "").replace(/^bgm_/, "")] || setOf(cue); };
+        var showSet = function (cue) {
+          var t = cue === "random" ? randCue : cue;
+          if (setLabel && alive(setLabel)) try { setLabel.method("set_text").invoke(I.string(titleOf(t))); } catch (e) {}
+          if (selLabel && alive(selLabel)) try { selLabel.method("set_text").invoke(I.string(codeOf(cue))); } catch (e) {}
+        };
+        // the small label: the box's own text that shows the picked entry (found by its text after the first select)
+        var findSel = function (want) {
+          if (selLabel && alive(selLabel)) return;
+          try { var ts = kidsOf(box.method("get_gameObject").invoke(), TMPK); for (var t = 0; t < ts.length; t++) { var x = ts.get(t);
+            if (setLabel && x.handle.equals(setLabel.handle)) continue;
+            if ((x.method("get_text").invoke().content || "") === want) { selLabel = x; wlog("code label: " + nameOf(x.method("get_gameObject").invoke())); return; } }
+          } catch (e) { wlog("! code label: " + e); }
+          wlog("! code label: no text \"" + want + "\" in the box");
+        };
+        // long titles: the big label shrinks to fit on one line
+        var fitBig = function () {
+          if (!setLabel || !alive(setLabel)) return;
+          try { var f = setLabel.method("get_fontSize").invoke(); setLabel.method("set_fontSizeMax").invoke(f); setLabel.method("set_fontSizeMin").invoke(f * 0.45); setLabel.method("set_enableAutoSizing").invoke(true); } catch (e) { wlog("! fit: " + e); }
+          try { setLabel.method("set_enableWordWrapping").invoke(false); } catch (e) {}
+        };
         var fill = function () {
           var LIST = I.corlib.class("System.Collections.Generic.List`1").inflate(DOM);
           var list = LIST.alloc(); list.method(".ctor", 0).invoke();
@@ -198,7 +228,7 @@
           models[sel].method("set_IsSelected").invoke(true);
           box.method("Setup").invoke(list);
           try { box.method("ChangeSelected").invoke(models[sel]); } catch (e) { wlog("! select: " + e); }
-          showSet(ENTRIES[sel].cue);
+          findSel(ENTRIES[sel].label); showSet(ENTRIES[sel].cue);
         };
         // the template from the Story screen's prefab, loaded from Addressables at Home (11-18: no Story visit needed)
         var loadTemplate = function () {
@@ -222,7 +252,7 @@
         };
         var addBox = function (home) {
           if (box && alive(box)) return;
-          box = null; setLabel = null;
+          box = null; setLabel = null; selLabel = null;
           if (!on) return;
           if (!tpl || !alive(tpl)) loadTemplate();
           if (!tpl || !alive(tpl)) { wlog("no dropdown to copy (Addressables load failed): the box comes after a screen with one (e.g. Story)"); return; }
@@ -245,6 +275,7 @@
           try { var cvs = kidsOf(go, CVK); for (var v = 0; v < cvs.length; v++) { cvs.get(v).method("set_overrideSorting").invoke(true); cvs.get(v).method("set_sortingOrder").invoke(50 + v); } } catch (e) { wlog("! canvases: " + e); }
           // the second label (Story's chapter name) shows the set of the track playing
           try { var ts = kidsOf(go, TMPK); for (var t = 0; t < ts.length; t++) if (nameOf(ts.get(t).method("get_gameObject").invoke()) === "ChapterNameLabel") { setLabel = ts.get(t); break; } } catch (e) {}
+          fitBig();
           fill();
           wlog("box on Home (bottom right, opens upward; " + ENTRIES.length + " entries)");
         };
@@ -303,7 +334,8 @@
             var i = new I.Object(a[1]).method("get_Index").invoke(), e = ENTRIES[i];
             if (!e || e.cue === null) return;
             save(e.cue); live = null; showSet(e.cue);
-            wlog("picked " + e.label);
+            later(0, function () { showSet(e.cue); }, "labels");   // after the box writes the picked title into its label
+            wlog("picked " + (e.name || e.label));
           } catch (err) { wlog("! pick: " + err); }
         } });
         // Addressables: the screens' prefabs are built into the app (not in the download catalog, not in Resources)
