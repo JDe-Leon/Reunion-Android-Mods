@@ -5671,10 +5671,12 @@ setTimeout(function () {
         var p3 = function (n) { return ("00" + n).slice(-3); };
         var Base = img.class("Command.OutGame.Gacha.GachaCutsceneMainBase");
         var Setup = Base.method("Setup", 1);
-        // the "wear the costume?" check: blr x8 ; cmp w0,#1 ; b.ne  (first one in Setup)
-        var chk = null, a = Setup.virtualAddress, prev = null;
+        // the "wear the costume?" check: blr x8 ; cmp w0,#1 ; b.ne  (first one in Setup, +0x1a8 in 4.0.0)
+        // 11-26: the scan starts 16 bytes in - another mod's hook on Setup (pc_skips.js) puts Frida's jump + its address
+        // literal there, which made the scan stop and this mod not install. The check is far past the prologue.
+        var chk = null, a = Setup.virtualAddress.add(16), prev = null;
         for (var i = 0; i < 400 && !chk; i++) {
-          var ins = Instruction.parse(a);
+          var ins; try { ins = Instruction.parse(a); } catch (e) { prev = null; a = a.add(4); continue; }
           if (prev && prev.mnemonic === "blr" && ins.mnemonic === "cmp" && /^w0, #1$/.test(ins.opStr) && Instruction.parse(ins.next).mnemonic === "b.ne") chk = a;
           if (ins.mnemonic === "ret") break;
           prev = ins; a = ins.next;
@@ -6003,8 +6005,10 @@ setTimeout(function () {
             if (wp) loadPrefab(WAD, wp, "sword " + weapon, function (go) { wprefab = go; });
           } catch (e) { wlog("! load: " + e); }
         } });
+        var chkLogs = 0;
         Interceptor.attach(chk, function () {
           var p = pend; pend = null;
+          if (chkLogs++ < 20) wlog("costume check reached (" + (p ? "swap pending" : "nothing pending") + ", game says " + (this.context.x0.toInt32() & 0xff) + ")");
           if (!p) return;
           // 11-04 (tester: a Zack-only pull showed Cloud in Murasame garb): the game's own costume draw is only left alone
           // when Cloud is the one picked; any other swordsman replaces it too
@@ -6018,15 +6022,16 @@ setTimeout(function () {
           onEnter: function (a) { this.me = foe && foe !== 2509001 ? new I.Object(a[0]) : null; },
           onLeave: function () { if (this.me) try { swapFoe(this.me); } catch (e) { wlog("! foe swap: " + (e.stack || e)); } }
         });
-        var probeLogs = 0;
+        var probeLogs = 0, setupLogs = 0;
         Interceptor.attach(Setup.virtualAddress, {
           onEnter: function (a) {
             this.go = false;
+            // 11-26: one line per intro, and errors logged (a draw with nothing after "draw: ..." could not be explained)
+            if (setupLogs++ < 20) wlog("intro Setup: mode " + conf().mode + (own ? " (game's own)" : "") + ", outfit " + (prefab && !prefab.isNull() ? "loaded" : "NOT loaded") + ", sword " + (wprefab && !wprefab.isNull() ? "loaded" : "NOT loaded"));
             if (!conf().mode || own) return;
             if (!prefab || prefab.isNull() || !wprefab || wprefab.isNull()) { wlog("outfit/sword not loaded in time - this intro left as is"); return; }
-            this.me = new I.Object(a[0]);
-            this.orig = this.me.field("_characterObject").value;
-            pend = this;
+            try { this.me = new I.Object(a[0]); this.orig = this.me.field("_characterObject").value; pend = this; }
+            catch (e) { wlog("! Setup: " + (e.stack || e)); }
           },
           onLeave: function () {
             pend = null;
@@ -9988,22 +9993,27 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         HOOK.attach(gsb.method('OnBeginCleanup', 1).virtualAddress, { onEnter: function () { drawScene = false; } });
         HOOK.attach(ACS.class('Command.OutGame.Gacha.GachaCutsceneMainBase').method('Setup', 1).virtualAddress, { onEnter: function (a) {
           try { introDir = new I.Object(a[0]).field('_playableDirector').value.handle.toString(); } catch (e) { introDir = ''; }
+          T('draw intro Setup (director ' + introDir + ')');
         } });
         function clsName(o) { try { return o.readPointer().add(0x10).readPointer().readUtf8String(); } catch (e) { return ''; } }
         // Android: a closure is caught right after the call that allocates it (iOS: fixed addresses). Every call in the
         // method gets a probe after it; the first that hands back the closure class stays, the others are taken off.
         function catchAfterCalls(r, part, cb) {
-          var hooks = [], found = null;
+          var hooks = [], found = null, skipped = 0;
           scan(r, function (ins) {
             if (ins.mnemonic !== 'bl') return;
-            var at = ins.next, h = HOOK.attach(at, function () {
-              var c = this.context.x0; if (c.isNull() || clsName(c).indexOf(part) < 0) return;
-              if (!found) { found = at; T(part + ' caught at ' + at + ' (method +' + at.sub(r[0]) + ')'); setTimeout(function () { hooks.forEach(function (x) { if (!x.at.equals(found)) x.h.detach(); }); }, 0); }
-              cb(c);
-            });
+            // 11-26: a probe site Frida can't take (it threw "unable to intercept" on one start in three) is skipped, not fatal
+            var at = ins.next, h;
+            try {
+              h = HOOK.attach(at, function () {
+                var c = this.context.x0; if (c.isNull() || clsName(c).indexOf(part) < 0) return;
+                if (!found) { found = at; T(part + ' caught at ' + at + ' (method +' + at.sub(r[0]) + ')'); setTimeout(function () { hooks.forEach(function (x) { if (!x.at.equals(found)) x.h.detach(); }); }, 0); }
+                cb(c);
+              });
+            } catch (e) { skipped++; return; }
             hooks.push({ at: at, h: h });
           });
-          T(part + ': ' + hooks.length + ' call sites probed');
+          T(part + ': ' + hooks.length + ' call sites probed' + (skipped ? ', ' + skipped + ' could not be hooked' : ''));
           if (!hooks.length) throw new Error(part + ': no calls found');
         }
         // "Tap"

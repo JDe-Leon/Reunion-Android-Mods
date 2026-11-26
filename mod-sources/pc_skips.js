@@ -306,22 +306,27 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         HOOK.attach(gsb.method('OnBeginCleanup', 1).virtualAddress, { onEnter: function () { drawScene = false; } });
         HOOK.attach(ACS.class('Command.OutGame.Gacha.GachaCutsceneMainBase').method('Setup', 1).virtualAddress, { onEnter: function (a) {
           try { introDir = new I.Object(a[0]).field('_playableDirector').value.handle.toString(); } catch (e) { introDir = ''; }
+          T('draw intro Setup (director ' + introDir + ')');
         } });
         function clsName(o) { try { return o.readPointer().add(0x10).readPointer().readUtf8String(); } catch (e) { return ''; } }
         // Android: a closure is caught right after the call that allocates it (iOS: fixed addresses). Every call in the
         // method gets a probe after it; the first that hands back the closure class stays, the others are taken off.
         function catchAfterCalls(r, part, cb) {
-          var hooks = [], found = null;
+          var hooks = [], found = null, skipped = 0;
           scan(r, function (ins) {
             if (ins.mnemonic !== 'bl') return;
-            var at = ins.next, h = HOOK.attach(at, function () {
-              var c = this.context.x0; if (c.isNull() || clsName(c).indexOf(part) < 0) return;
-              if (!found) { found = at; T(part + ' caught at ' + at + ' (method +' + at.sub(r[0]) + ')'); setTimeout(function () { hooks.forEach(function (x) { if (!x.at.equals(found)) x.h.detach(); }); }, 0); }
-              cb(c);
-            });
+            // 11-26: a probe site Frida can't take (it threw "unable to intercept" on one start in three) is skipped, not fatal
+            var at = ins.next, h;
+            try {
+              h = HOOK.attach(at, function () {
+                var c = this.context.x0; if (c.isNull() || clsName(c).indexOf(part) < 0) return;
+                if (!found) { found = at; T(part + ' caught at ' + at + ' (method +' + at.sub(r[0]) + ')'); setTimeout(function () { hooks.forEach(function (x) { if (!x.at.equals(found)) x.h.detach(); }); }, 0); }
+                cb(c);
+              });
+            } catch (e) { skipped++; return; }
             hooks.push({ at: at, h: h });
           });
-          T(part + ': ' + hooks.length + ' call sites probed');
+          T(part + ': ' + hooks.length + ' call sites probed' + (skipped ? ', ' + skipped + ' could not be hooked' : ''));
           if (!hooks.length) throw new Error(part + ': no calls found');
         }
         // "Tap"
