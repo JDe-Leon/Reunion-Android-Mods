@@ -5726,8 +5726,12 @@ setTimeout(function () {
           // Cloud's. Tester: "much better". (Testing: {"pos":"head"} in ffec/ffec-drawtest.json = the face only, as before.)
           var tcp = (typeof testConf === "function" && testConf()) || {}, root = tcp.pos === "head" ? head : model;
           var bones = findAll(root, function (n) { return !/^phy_|\(Clone\)|^pfb_/i.test(n); }, []), info = [];
+          // 11-26 (owner: the dark pause before the intro): Cloud's bones are listed once by name (the first in findDeep's
+          // order wins, as before) instead of a whole-tree search per bone - that search was ~3 s of the pause
+          var cmap = {};
+          (function walk(t) { var n = t.method("get_childCount").invoke(); for (var i = 0; i < n; i++) { var c = t.method("GetChild").invoke(i), cn = nameOf(c); if (!(cn in cmap)) cmap[cn] = c; walk(c); } })(origT);
           bones.forEach(function (b) {
-            var nm = nameOf(b), cb = findDeep(origT, function (n) { return n === nm; }); if (!cb) return;
+            var nm = nameOf(b), cb = cmap.hasOwnProperty(nm) ? cmap[nm] : null; if (!cb) return;
             var own = v3(b.method("get_localPosition").invoke()), cl = v3(cb.method("get_localPosition").invoke());
             var d = [own[0] - cl[0], own[1] - cl[1], own[2] - cl[2]];
             if (Math.abs(d[0]) + Math.abs(d[1]) + Math.abs(d[2]) < 1e-6) return;
