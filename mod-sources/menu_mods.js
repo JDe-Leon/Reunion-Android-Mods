@@ -745,8 +745,9 @@
         var h0 = rectH(tpl), p0 = -1; try { p0 = gridPrefH(tpl.method("GetChild", 1).invoke(1)); } catch (e) {}
         var g = INST.invoke(tpl.method("get_gameObject").invoke(), content), gt = g.method("get_transform").invoke();
         g.method("set_name").invoke(I.string("ffec-mods-group")); menuGroup = gt;
-        // last, not first (as Reunion PC since 11-17: at the top it pushed the starter-quest guide's Wallpaper button below the locked scroll)
-        gt.method("SetAsLastSibling").invoke();
+        // 11-26 (owner: PC lists them at the top again): first. (11-17 to 11-26 it was last: at the top it had pushed the
+        // starter-quest guide's Wallpaper button below the guide's locked scroll - new accounts only.)
+        gt.method("SetAsFirstSibling").invoke();
         if (ADAPTER) { var ad = inKids(g, ADAPTER); for (var i = 0; i < ad.length; i++) ad.get(i).method("set_enabled").invoke(false); }
         var tms = inKids(gt.method("GetChild", 1).invoke(0).method("get_gameObject").invoke(), TMPC);
         if (tms.length) tms.get(0).method("set_text").invoke(I.string("Reunion Mods"));
