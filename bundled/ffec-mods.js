@@ -10452,6 +10452,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
 // <<< port:frame_rate.js
 
 
+
 // ---- ffec-mods-tab (11-03): a "Mods" tab in the game's own Settings window, its switches the game's own. Each switch
 // writes its key to ffec-features.json (the file every mod here reads; a key that isn't there means on).
 // How (settings probes, 11-03; Command.OutGame.Option): the window's tabs come from the OptionContentType[] handed to
@@ -10767,6 +10768,23 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         }
         if (ch.some(function (x) { return Math.abs(x.gap) > 400; })) { o.gapsDone = false; if (gapLogs++ < 4) mlog("gaps: page not laid out yet (" + ch.map(function (x) { return Math.round(x.gap); }).join(", ") + ") - later"); return; }
         o.list.forEach(function (x) { if (x.grp && !x.placed) { x.placed = true; try { placePips(x); } catch (e) { mlog("pips place: " + e); } } });
+        // 11-26 (owner, as iOS 085cf94: a big empty space under Frame Rate): the LAST row has no next row to even against -
+        // a pips row (the tall quality section, its toggles moved up beside the description) kept its full height. It gets
+        // the bottom margin an ordinary row has under its description.
+        try {
+          var lastX = o.list[o.list.length - 1];
+          if (lastX && lastX.grp) {
+            var trOf = function (x) { return x.go.method("get_transform").invoke(); }, syOf = function (t) { return rtOf(t).method("get_lossyScale").invoke().field("y").value; };
+            var rowBot = function (t) { return wTop(t) - rectH(t) * syOf(t); };
+            var plain = null; o.list.forEach(function (x) { if (!plain && !x.grp && x.it.kind !== "stepper" && child(trOf(x), DESC)) plain = x; });
+            var lt = trOf(lastX), ld = child(lt, DESC);
+            if (ld) {
+              var margin = plain ? (descBottom(child(trOf(plain), DESC)) - rowBot(trOf(plain))) / syOf(trOf(plain)) : refGap;
+              var extra = (descBottom(ld) - rowBot(lt)) / syOf(lt) - margin;
+              if (extra > 1) ch.push({ t: lt, h: rectH(lt) - extra, gap: extra, k: lastX.it.key + " (last, bottom)" });
+            }
+          }
+        } catch (e) { mlog("last row: " + e); }
         ch.forEach(function (x) { setSecH(x.t, x.h); });
         if (gapLogs++ < 2) mlog("gaps: " + ch.map(function (x) { return x.k + " " + Math.round(x.gap) + "->" + Math.round(refGap); }).join(", "));
       }
