@@ -6357,7 +6357,17 @@ setTimeout(function () {
           try { if (alive(m)) hide(m, 1); } catch (e) { wlog("! show: " + e); }
           wlog("notices window shown (" + why + ")");
         };
+        // 11-26 (as iOS eacb203): the Notices button goes through ShowAnnouncementAsync too, so a window the player opened was
+        // hidden, checked and shown again. Only the first call after a login is Home's own opening: armed at load and by each
+        // SystemOperator.LoginUserAsync (a return to the title logs in again), used up by that first call.
+        var armed = true;
+        try {
+          var SO = img.classes.filter(function (k) { return k.name === "SystemOperator" && k.tryMethod("LoginUserAsync"); })[0];
+          if (SO) Interceptor.attach(SO.method("LoginUserAsync").virtualAddress, { onEnter: function () { armed = true; } });
+          else wlog("! no SystemOperator.LoginUserAsync: only the first opening after the mods load is hidden");
+        } catch (e) { wlog("! login hook: " + e); }
         Interceptor.attach(img.classes.filter(function (k) { return k.name === "HomeTopScreenPresenter"; })[0].method("ShowAnnouncementAsync").virtualAddress, { onEnter: function () {
+          if (!armed) return; armed = false;
           if (isOn()) autoAt = Date.now();
         } });
         Interceptor.attach(AM.method("Setup", 3).virtualAddress, { onEnter: function (a) {
