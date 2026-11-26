@@ -33,6 +33,11 @@
   var FPS = { n: 3, fmt: function (c) { return String(FPS_V[c] || 30); },
               load: function (j) { var i = FPS_V.indexOf(Number(j.fps)); return i < 0 ? 0 : i; },
               apply: function (c) { var v = FPS_V[c] || 30; writeFeat("fps", v); try { if (globalThis.ffecSetFps) globalThis.ffecSetFps(v); } catch (e) { mlog("fps apply: " + e); } } };
+  // Shop items per row (11-26, PC's ffec-shop-4col port, shop_cols.js reads "shopcols")
+  var SHOP_V = [3, 4, 5];
+  var SHOPCOLS = { n: 3, fmt: function (c) { return String(SHOP_V[c] || 3); },
+                   load: function (j) { var i = SHOP_V.indexOf(Number(j.shopcols)); return i < 0 ? 0 : i; },
+                   apply: function (c) { writeFeat("shopcols", SHOP_V[c] || 3); } };
   var ITEMS = [
     { grp: "Battle", key: "lbskip", title: "Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
@@ -105,6 +110,8 @@
       desc: "The exchange quantity picker goes up to 9,999 instead of 999." },
     { grp: "Menus", key: "steadytabs", title: "Menu Behaviour", sub: true, label: "Stage cards stay on your tab", def: false,
       desc: "Stage cards stop flipping between Rewards and Battle Effects." },
+    { grp: "Menus", key: "shopcols", kind: "pips", st: SHOPCOLS, title: "Menu Behaviour", sub: true, label: "Shop items per row",
+      desc: "Reopen the shop to see it." },
     { grp: "Menus", key: "partyshare", title: "Menu Behaviour", sub: true, label: "Party Copy/Paste Team Codes",
       desc: "Copy also gets the team's Reunion code (on the clipboard). Paste opens Paste/Import: Paste puts this device's copied team in the slot, Import brings in a team by its code." },
     { grp: "Menus", key: "homemusic", title: "Menu Behaviour", sub: true, label: "Music Box on Home",
@@ -342,6 +349,8 @@
         ITEMS.filter(function (it) { return !win || inGroup(it, win); }).forEach(function (it) {
           if (it.kind === "pips") {
             var mp = null; try { mp = makePips(pg, it); } catch (e) { mlog("pips " + it.key + ": " + (e.stack || e)); }
+            // a pips row under the section above (no title bar of its own); its toggles are placed later (placePips)
+            if (mp && it.sub) try { subRow(mp.c, mp.t, "ffec-no-mover"); } catch (e) { mlog("sub pips " + it.key + ": " + e); }
             if (mp) list.push({ go: mp.c, sw: null, it: it, grp: mp.grp });
             return;
           }
