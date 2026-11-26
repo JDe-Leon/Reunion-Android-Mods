@@ -31,8 +31,35 @@
           g.method("set_alpha").invoke(a);
         };
         var hide = function (m, a) { alpha(m, a); try { var bg = m.method("get_ModalBackground").invoke(); if (alive(bg)) alpha(bg, a); } catch (e) {} };
+        // 11-26 (as iOS ed84e57; owner: Home still darkened on Android): the dark flash is the modal manager's SHARED dimmer
+        // (pfb_out_game_modal_manager/pfb_out_game_modal_background, a CanvasGroup), not the window's own background. Its
+        // alpha is held at 0 every frame (Canvas.SendWillRenderCanvases) while the window is hidden, and for 1 s after it is
+        // closed unseen (the manager's fade-out).
+        var CGA = new NativeFunction(CG.method("set_alpha").virtualAddress, "void", ["pointer", "float", "pointer"]);
+        var dimCG = null, dimUntil = 0;
+        var tname = function (t) { try { return t.method("get_name").invoke().content || ""; } catch (e) { return ""; } };
+        var dimmer = function (m) {
+          var t = m.method("get_transform").invoke();
+          for (var i = 0; i < 8 && t && !t.isNull(); i++) {
+            t = t.method("get_parent").invoke(); if (!t || t.isNull()) break;
+            if (tname(t) !== "pfb_out_game_modal_manager") continue;
+            for (var j = 0, n = t.method("get_childCount").invoke(); j < n; j++) {
+              var c = t.method("GetChild", 1).invoke(j);
+              if (tname(c) === "pfb_out_game_modal_background") { var g = c.method("get_gameObject").invoke().method("GetComponent", 1).inflate(CG).invoke(); return g.isNull() ? null : g; }
+            }
+          }
+          return null;
+        };
+        var CANVAS = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas");
+        Interceptor.attach(CANVAS.method("SendWillRenderCanvases").virtualAddress, { onEnter: function () {
+          if (!dimCG) return;
+          if (cur || Date.now() < dimUntil) { try { if (alive(dimCG)) CGA(dimCG.handle, 0, NULL); else dimCG = null; } catch (e) { dimCG = null; } }
+          else dimCG = null;
+        } });
         var show = function (why) {
-          var m = cur; cur = null; if (!m) return;
+          var m = cur; cur = null;
+          if (dimCG) { try { if (alive(dimCG)) CGA(dimCG.handle, 1, NULL); } catch (e) {} dimCG = null; dimUntil = 0; }
+          if (!m) return;
           try { if (alive(m)) hide(m, 1); } catch (e) { wlog("! show: " + e); }
           wlog("notices window shown (" + why + ")");
         };
@@ -46,6 +73,7 @@
           if (!this.m) return;
           cur = this.m;
           try { hide(cur, 0); } catch (e) { wlog("! hide: " + e); cur = null; return; }
+          try { dimCG = dimmer(cur); if (dimCG) CGA(dimCG.handle, 0, NULL); wlog(dimCG ? "shared modal dimmer held clear" : "! shared modal dimmer not found"); } catch (e) { wlog("! dimmer: " + e); }
           wlog("Home opened the notices window by itself - kept hidden while it checks for unread notices");
           var mine = cur;
           setTimeout(function () { I.perform(function () { if (cur && mine.handle.equals(cur.handle)) show("no answer in 6 s"); }, "main"); }, 6000);
@@ -59,7 +87,7 @@
           var m = cur, all;
           try { all = !!m.method("IsReadAllAnnouncement").invoke(); } catch (e) { wlog("! read check: " + e); show("check failed"); return; }
           if (!all) { show("there's an unread notice"); return; }
-          cur = null;
+          cur = null; dimUntil = Date.now() + 1000;
           wlog("no new notices - window closed unseen");
           setTimeout(function () { I.perform(function () {
             try { if (alive(m)) m.method("Cancel").invoke(); } catch (e) { wlog("! close: " + e); try { hide(m, 1); } catch (e2) {} }

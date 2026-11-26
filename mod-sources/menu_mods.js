@@ -18,6 +18,16 @@
   var OUTFIT = { n: 3, fmt: function (c) { return OUT_T[c] || "Matched"; },
                  load: function (j) { return j.drawoutfitmix === true ? 1 : j.drawoutfit !== false ? 0 : 2; },
                  apply: function (c) { writeFeat("drawoutfitmix", c === 1); writeFeat("drawoutfit", c !== 2); } };
+  // steppers (11-26, as iOS): counts are whole numbers (x100); save/load turn them into the saved value
+  var TURBO = { min: 100, max: 300, step: 25, fmt: function (c) { return "x" + (c / 100).toFixed(2); }, save: function (c) { return Math.round(c / 25) / 4; },
+                load: function (j) { return Math.round(Math.min(3, Math.max(1, Number(j.turbo) || 1)) * 4) * 25; } };
+  // Limit Break speed: lb_skip reads "speed" (1..8, x2 when unset); the row offers x1.5..x6 in halves, as iOS
+  var LBSPEED = { min: 150, max: 600, step: 50, fmt: function (c) { return "x" + (c / 100).toFixed(1); }, save: function (c) { return c / 100; },
+                  load: function (j) { var v = Number(j.speed); if (!(v >= 1.5 && v <= 6)) v = 2; return Math.round(v * 2) * 50; } };
+  var RETRY_V = ["ask", "retry", "quit"], RETRY_T = ["Ask", "Retry", "Quit"];
+  var RETRY = { n: 3, fmt: function (c) { return RETRY_T[c] || "Ask"; },
+                load: function (j) { var i = RETRY_V.indexOf(j.storyretry); return i < 0 ? 0 : i; },
+                apply: function (c) { writeFeat("storyretry", RETRY_V[c] || "ask"); } };
   var ITEMS = [
     { grp: "Battle", key: "lbskip", title: "Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
@@ -29,7 +39,9 @@
       desc: "Limit breaks, enemy skills and battle movies skip on their own." },
     { grp: "Battle", key: "intro", title: "Skips", sub: true, def: false, label: "Auto-skip battle intros",
       desc: "Solo fights: the boss entrance plays briefly, then skips." },
-    { grp: "Battle", key: "turbo", kind: "stepper", title: "Battle Speed", label: "Battle turbo",
+    { grp: "Battle", key: "speed", kind: "stepper", st: LBSPEED, title: "Battle Speed", label: "Limit Break speed",
+      desc: "How fast a skipped Limit Break plays." },
+    { grp: "Battle", key: "turbo", kind: "stepper", st: TURBO, title: "Battle Speed", sub: true, label: "Battle turbo",
       desc: "Speeds up solo fights, from the next fight." },
     { grp: "Battle", key: "atbeven", title: "Battle HUD", label: "Improve ATB bar spacing",
       desc: "Extra ATB segments are as wide as the normal ones." },
@@ -43,11 +55,8 @@
       desc: "Story scenes and battle dialogue skip on their own where the game offers SKIP." },
     { grp: "Story", key: "storychoice", title: "Scenes", sub: true, label: "Random story choices", def: false,
       desc: "A story choice window gets one of its choices picked at random." },
-    // one key, two switches: "storyretry" is "retry", "quit" or "ask" (both off). key=value rows: see isOn / saveItem
-    { grp: "Story", key: "storyretry=retry", title: "Story Battles", label: "Lost a story battle: Retry", def: false, excl: "storyretry=quit",
-      desc: "The \"Retry?\" box after losing a story battle answers Retry by itself." },
-    { grp: "Story", key: "storyretry=quit", title: "Story Battles", sub: true, label: "Lost a story battle: Quit", def: false, excl: "storyretry=retry",
-      desc: "Or answers Quit. Only one of these two can be on; both off: the game asks as usual." },
+    { grp: "Story", key: "storyretry", kind: "pips", st: RETRY, title: "Story Battles", label: "When you lose a story battle",
+      desc: "Takes effect right away." },
     { grp: "Story", key: "dungeonspeed", title: "Story Battles", sub: true, label: "Dungeon Speed in story dungeons", def: false,
       desc: "The game's Dungeon Movement Speed setting works in story dungeons too." },
     { grp: "Story", key: "chapternames", title: "Story Screen", label: "Show chapter names", def: false,
@@ -229,22 +238,23 @@
       // switch keeps its place beside it (both re-placed by local position, whatever their anchors).
       var LE = null, subLogs = 0;
       function vy(v) { return v.field("y").value; }
-      function subRow(c, t) {
-        var title = child(t, "pfb_out_game_option_parts_section_title"), cont = child(t, "pfb_out_game_option_parts_section_content"), swT = child(t, "pfb_out_game_toggle_switch_button");
-        if (!title || !cont || !swT) { mlog("sub row: parts missing"); return; }
+      // 11-26: a sub stepper row moves its stepper (not a switch) along with the text block
+      function subRow(c, t, moverName) {
+        var title = child(t, "pfb_out_game_option_parts_section_title"), cont = child(t, "pfb_out_game_option_parts_section_content"), swT = child(t, moverName || "pfb_out_game_toggle_switch_button");
+        if (!title || !cont) { mlog("sub row: parts missing"); return; }
         if (!LE) LE = Il2Cpp.domain.assembly("UnityEngine.UI").image.class("UnityEngine.UI.LayoutElement");
         var RT = CORE.class("UnityEngine.RectTransform");
         var rt = function (x) { return x.method("get_gameObject").invoke().method("GetComponent", 1).inflate(RT).invoke(); };
-        var sec = rt(t), cr = rt(cont), sr = rt(swT), tr = rt(title);
+        var sec = rt(t), cr = rt(cont), sr = swT ? rt(swT) : null, tr = rt(title);
         var cut = -vy(cr.method("get_anchoredPosition").invoke());   // 48: the text block's offset under the title bar
-        var swOff = vy(sr.method("get_localPosition").invoke()) - vy(cr.method("get_localPosition").invoke());
+        var swOff = sr ? vy(sr.method("get_localPosition").invoke()) - vy(cr.method("get_localPosition").invoke()) : 0;
         var le = c.method("GetComponent", 1).inflate(LE).invoke();
         var h0 = rectH(t), h1 = h0 - cut;
         if (!le.isNull()) { le.method("set_preferredHeight").invoke(h1); try { if (le.method("get_minHeight").invoke() > h1) le.method("set_minHeight").invoke(h1); } catch (e) {} }
         var sd = sec.method("get_sizeDelta").invoke(); sd.field("y").value = vy(sd) - cut; sec.method("set_sizeDelta").invoke(sd);
         title.method("get_gameObject").invoke().method("SetActive", 1).invoke(false);
         var cap = cr.method("get_anchoredPosition").invoke(); cap.field("y").value = vy(cap) + cut; cr.method("set_anchoredPosition").invoke(cap);
-        var lp = sr.method("get_localPosition").invoke(); lp.field("y").value = vy(cr.method("get_localPosition").invoke()) + swOff; sr.method("set_localPosition").invoke(lp);
+        if (sr) { var lp = sr.method("get_localPosition").invoke(); lp.field("y").value = vy(cr.method("get_localPosition").invoke()) + swOff; sr.method("set_localPosition").invoke(lp); }
         if (subLogs++ < 3) mlog("sub row: height " + Math.round(h0) + " -> " + Math.round(rectH(t)) + " (cut " + cut + "), switch " + Math.round(swOff) + " from its text");
       }
       // 11-04 (tester: rows and categories should be spaced as the game's own - description to the next option name, or
@@ -315,6 +325,7 @@
             var ms = null; try { ms = makeStepper(pg, it); } catch (e) { mlog("stepper " + it.key + ": " + (e.stack || e)); }
             if (!ms) return;
             setText(child(ms.t, "pfb_out_game_option_parts_section_title/BackGround/TitleText"), it.title);
+            if (it.sub) try { subRow(ms.c, ms.t, "pfb_out_game_parts_numeric_stepper"); } catch (e) { mlog("sub stepper " + it.key + ": " + e); }
             setText(child(ms.t, "pfb_out_game_option_parts_section_content/Content/pfb_out_game_title_label_b/TitleText"), it.label);
             setText(child(ms.t, "pfb_out_game_option_parts_section_content/Content/SectionDescription"), it.desc);
             list.push({ go: ms.c, sw: null, st: ms.st, it: it });
@@ -424,7 +435,6 @@
         } else if (fitLogs < 4) mlog("fit: content " + Math.round(have) + ", sections " + Math.round(need) + " - fits");
       }
       var sliderFound = true, sliderTries = 0, NSK = null, NS_SETUP = null, steppers = {}, volTpl = null;
-      function fmtX(c) { return "x" + (c / 100).toFixed(2); }
       function stepperShow(st) {
         try {
           // 11-04 (tester: the label and the saved speed were one step behind): the stepper sets its internal count (the
@@ -432,10 +442,10 @@
           var o = new Il2Cpp.Object(st.h), c = 0;
           if (st.late) c = Number(o.method("get_CurrentSelectedCount").invoke());
           else try { c = Number(o.field("_internalSelectedCount").value.method("get_Value").invoke()) * Number(o.field("_stepCount").value); } catch (e) { c = Number(o.method("get_CurrentSelectedCount").invoke()); }
-          if (!(c >= 100)) return;
+          var S = st.it.st; if (!(c >= S.min)) return;
           var t = function (f, s) { try { var x = o.field(f).value; if (!x.isNull()) x.method("set_text").invoke(Il2Cpp.string(s)); } catch (e) {} };
-          t("_selectedCountText", fmtX(c)); t("_maxCountText", fmtX(300)); t("_minCountText", fmtX(100));
-          if (!syncing) { var v = Math.round(c / 25) / 4; if (Number(readFeat()[st.it.key] || 1) !== v) writeFeat(st.it.key, v); }
+          t("_selectedCountText", S.fmt(c)); t("_maxCountText", S.fmt(S.max)); t("_minCountText", S.fmt(S.min));
+          if (!syncing) { var v = S.save(c); if (Number(readFeat()[st.it.key]) !== v) writeFeat(st.it.key, v); }
         } catch (e) { mlog("stepper: " + e); }
       }
       // the Sound page's volume row: from a Sound page already made, else from the window's own prefab for it
@@ -510,6 +520,15 @@
         var lh = (tm.isNull() ? rectH(d) : tm.method("get_preferredHeight").invoke()) * sy;
         var gsy = rtOf(g).method("get_lossyScale").invoke().field("y").value;
         var dy = (wTop(d) - lh / 2) - (wTop(g) - rectH(g) * gsy / 2);
+        // as iOS (owner 11-26: the toggles overlapped the subtitle's underline): their top kept a little below the label
+        // block, then 15 units back up so they don't sit on the next label
+        var lab = child(t, "pfb_out_game_option_parts_section_content/Content/pfb_out_game_title_label_b");
+        if (lab) {
+          var lsy = rtOf(lab).method("get_lossyScale").invoke().field("y").value;
+          var limit = wTop(lab) - (rectH(lab) + 6) * lsy, top = wTop(g) + dy;
+          if (top > limit) dy -= top - limit;
+          dy += 15 * lsy;
+        }
         var dx = (lEdge(d) + (rEdge(line) - lEdge(d)) * 0.3) - lEdge(g);
         var ps = rtOf(t).method("get_lossyScale").invoke(), lp = g.method("get_localPosition").invoke();
         lp.field("x").value = lp.field("x").value + dx / ps.field("x").value; lp.field("y").value = lp.field("y").value + dy / ps.field("y").value;
@@ -545,18 +564,18 @@
         }
         var stT = child(t, "pfb_out_game_parts_numeric_stepper"), st = stT.method("get_gameObject").invoke().method("GetComponent", 1).inflate(NSK).invoke();
         steppers[st.handle.toString()] = it;
-        var cur = Math.round(Math.min(3, Math.max(1, Number(readFeat()[it.key]) || 1)) * 4) * 25;
+        var S = it.st, cur = S.load(readFeat());
         syncing = true;
         // 11-04: the order is (true, max, current, min, step) - turbo's first try (current, max) gave a stuck x1..x1 slider
-        try { NS_SETUP(st.handle, 1, 300, cur, 100, 25, 0, 0, 0, 999, 0, NS_SETUP.mi); } finally { syncing = false; }
+        try { NS_SETUP(st.handle, 1, S.max, cur, S.min, S.step, 0, 0, 0, 999, 0, NS_SETUP.mi); } finally { syncing = false; }
         // 11-04 (tester: still couldn't move it - log: selectable max 0, every press clamped to 0): the highest value that
         // may be picked is the max, as on the Sound tab (100 of 100); the count put back to the saved speed
         try {
-          if (Number(st.field("_selectableMaxCount").value) < 300) {
-            st.field("_selectableMaxCount").value = int64(300); st.field("_internalSelectableMaxCount").value = int64(12);
+          if (Number(st.field("_selectableMaxCount").value) < S.max) {
+            st.field("_selectableMaxCount").value = int64(S.max); st.field("_internalSelectableMaxCount").value = int64(S.max / S.step);
             syncing = true;
             try { st.method("SetSelectedCount", 1).invoke(int64(cur)); st.method("RefreshView").invoke(); } finally { syncing = false; }
-            mlog("stepper: selectable max set to 300");
+            mlog("stepper: selectable max set to " + S.max);
           }
         } catch (e) { mlog("stepper: selectable max " + e); }
         // 11-04 (tester: greyed out): the Sound tab turns its steppers on separately - SetEnable(true)
@@ -569,7 +588,7 @@
         } catch (e) { mlog("stepper: events " + e); }
         stepperShow({ h: st.handle, it: it });
         try { mlog("stepper: count-up off " + st.field("_isDisableCountUp").value + ", slider interactable " + st.field("_slider").value.method("get_interactable").invoke()); } catch (e) {}
-        mlog("stepper: " + it.key + " row made, x" + (cur / 100) + ", slider " + st.field("_slider").value.method("get_minValue").invoke() + ".." + st.field("_slider").value.method("get_maxValue").invoke());
+        mlog("stepper: " + it.key + " row made, " + S.fmt(cur) + ", slider " + st.field("_slider").value.method("get_minValue").invoke() + ".." + st.field("_slider").value.method("get_maxValue").invoke());
         return { c: c, t: t, st: st };
       }
       try {
