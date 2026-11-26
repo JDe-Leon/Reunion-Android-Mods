@@ -38,6 +38,11 @@
   var SHOPCOLS = { n: 3, fmt: function (c) { return String(SHOP_V[c] || 3); },
                    load: function (j) { var i = SHOP_V.indexOf(Number(j.shopcols)); return i < 0 ? 0 : i; },
                    apply: function (c) { writeFeat("shopcols", SHOP_V[c] || 3); } };
+  // Character swap time (11-26, swap_speed.js reads "swaptime"; 0.7 = the game's own)
+  var SWAP_V = [0.7, 0.45, 0.3], SWAP_T = ["Normal", "Fast", "Faster"];
+  var SWAPT = { n: 3, fmt: function (c) { return SWAP_T[c] || "Normal"; },
+                load: function (j) { var v = Number(j.swaptime), i = SWAP_V.indexOf(v); return i < 0 ? 0 : i; },
+                apply: function (c) { writeFeat("swaptime", SWAP_V[c] || 0.7); } };
   var ITEMS = [
     { grp: "Battle", key: "lbskip", title: "Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
@@ -53,6 +58,8 @@
       desc: "How fast a skipped Limit Break plays." },
     { grp: "Battle", key: "turbo", kind: "stepper", st: TURBO, title: "Battle Speed", sub: true, label: "Battle turbo",
       desc: "Speeds up solo fights, from the next fight." },
+    { grp: "Battle", key: "swaptime", kind: "pips", st: SWAPT, title: "Battle Speed", sub: true, label: "Character swap",
+      desc: "Solo fights: how long a swap takes before the new character can act." },
     { grp: "Battle", key: "atbeven", title: "Battle HUD", label: "Improve ATB bar spacing",
       desc: "Extra ATB segments are as wide as the normal ones." },
     { grp: "Battle", key: "iconrows", title: "Battle HUD", sub: true, label: "Improve buff/debuff icon layout",
