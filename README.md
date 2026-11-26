@@ -16,6 +16,7 @@ the Reunion app, plus the app-side patcher changes that inject it.
 | `mod-sources/reunion_pc.js`, `gc_skip.js` | PC mods via the iOS ports (made by port_ios.py; header names the iOS commit) |
 | `mod-sources/pc_skips.js` | PC ffec-core.js switches (movie skip buttons, battle auto-skip, intro, draw/stamp skips and auto-taps, faster menus) from the iOS ports, hand-edited for Android (no iOS addresses) |
 | `mod-sources/one_log.js` | One troubleshooting log, `ffec/Reunion-log.txt` (copy in `Download/`): launch header, previous launch's crash dump + logcat errors, every mod's lines; old per-mod log files removed |
+| `mod-sources/quiet_start.js` | Lighter start: Unity warnings off from +0.5 s (title ~7 s sooner: 21 s vs 28 s), the ad SDK never started (no ads in this build); `[timing]` lines (title, start, Home). Switches `quietlogs` / `noads`, on unless false |
 | `tools/ffec_text.py` | offline lookup of game text / master data (costume, weapon, character names and ids); key read locally, never stored |
 | `HANDOFF.md`, `COOP-TITLES-AND-LOBBY.md` | notes |
 

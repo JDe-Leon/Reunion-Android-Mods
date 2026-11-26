@@ -103,7 +103,7 @@
     }
 
     // ---- this launch: heartbeat every 5 s (pid, start, last alive)
-    var startMs = Date.now();
+    var startMs = Date.now(); globalThis.ffecStartMs = startMs;
     function beat() { try { var f = new File(ALIVE, "w"); f.write("pid " + pid + " start " + startMs + " alive " + Date.now() + "\n"); f.close(); } catch (e) {} }
     beat(); setInterval(beat, 5000);
     // the game's version once il2cpp is up (Application.version), and this launch's own logcat errors on request
