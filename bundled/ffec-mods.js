@@ -5643,7 +5643,7 @@ setTimeout(function () {
   var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [draw-outfit] " + s + "\n"); f.close(); } catch (e) {} }
   // per character id: pairs [costume id, its weapon id], swords [every weapon id of the character] (from the master data)
-  var DATA = {"1":{"pairs":[[1001,1001],[1003,1008],[1004,1020],[1005,1021],[1006,1022],[1007,1025],[1008,1028],[1009,1029],[1010,1031],[1011,1033],[1012,1036],[1013,1038],[1014,1039],[1016,1043],[1017,1007],[1018,1044],[1019,1048],[1020,1049],[1021,1050],[1022,1051],[1023,1055],[1024,1001]],"swords":[1001,1002,1003,1004,1006,1007,1008,1009,1012,1013,1015,1020,1021,1022,1024,1025,1028,1029,1030,1031,1032,1033,1034,1035,1036,1037,1038,1039,1040,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055]},"20":{"pairs":[[20001,20001],[20002,20001],[20004,20009],[20005,20011],[20006,20003],[20007,20012],[20008,20014],[20009,20018],[20010,20019],[20011,20020],[20012,20023],[20013,20031],[20014,20032],[20015,20034],[20016,20038],[20018,20042],[20019,20001]],"swords":[20001,20002,20003,20004,20005,20006,20007,20008,20009,20010,20011,20012,20013,20014,20015,20016,20018,20019,20020,20023,20024,20025,20026,20027,20028,20029,20031,20032,20034,20035,20036,20037,20038,20039,20041,20042]},"49":{"pairs":[[49001,49001],[49002,49002],[49003,49010],[49004,49011],[49005,49005],[49006,49015],[49007,49017],[49008,49016],[49009,49018],[49010,49024],[49011,49028],[49012,49030],[49013,49032],[49014,49033],[49015,49035],[49017,49037],[49018,49039],[49019,49040],[49020,49041],[49021,49043],[49022,49001]],"swords":[49001,49002,49003,49004,49005,49006,49007,49008,49009,49010,49011,49012,49013,49015,49016,49017,49018,49019,49020,49022,49023,49024,49026,49027,49028,49029,49030,49031,49032,49033,49034,49035,49037,49039,49040,49041,49042,49043]},"60":{"pairs":[[60001,60001],[60002,60007],[60003,60005],[60004,60010],[60005,60012],[60007,60014],[60008,60001],[60009,60001],[60010,60001]],"swords":[60001,60002,60003,60004,60005,60006,60007,60008,60009,60010,60012,60014]},"56":{"pairs":[[56001,56001],[56002,56003],[56003,56010],[56004,56013],[56005,56019],[56006,56022],[56008,56026],[56009,56030],[56010,56001],[56012,56001]],"swords":[56001,56002,56003,56004,56005,56006,56007,56008,56009,56010,56011,56012,56013,56014,56015,56016,56017,56019,56020,56021,56022,56023,56025,56026,56027,56028,56029,56030,56032]},"50":{"pairs":[[50001,50001],[50002,50008],[50003,50011],[50004,50012],[50005,50013],[50006,50016],[50007,50020],[50008,50030],[50009,50031],[50010,50032],[50011,50034]],"swords":[50001,50002,50003,50004,50005,50006,50007,50008,50010,50011,50012,50013,50014,50015,50016,50018,50019,50020,50021,50022,50023,50024,50026,50027,50029,50030,50031,50032,50033,50034]},"51":{"pairs":[[51001,51001],[51002,51001],[51003,51009],[51004,51012],[51005,51015],[51006,51023],[51007,51026],[51008,51030],[51009,51032]],"swords":[51001,51002,51003,51004,51005,51006,51007,51008,51009,51010,51012,51013,51015,51016,51017,51018,51020,51021,51022,51023,51024,51025,51026,51027,51029,51030,51031,51032]}};
+  var DATA = {"1":{"pairs":[[1001,1001],[1003,1008],[1004,1020],[1005,1021],[1006,1022],[1007,1025],[1008,1028],[1009,1029],[1010,1031],[1011,1033],[1012,1036],[1013,1038],[1014,1039],[1016,1043],[1017,1007],[1018,1044],[1019,1048],[1020,1049],[1021,1050],[1022,1051],[1023,1055],[1024,1001]],"swords":[1001,1002,1003,1004,1006,1007,1008,1009,1012,1013,1015,1020,1021,1022,1024,1025,1028,1029,1030,1031,1032,1033,1034,1035,1036,1037,1038,1039,1040,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055]},"20":{"pairs":[[20001,20001],[20002,20001],[20004,20009],[20005,20011],[20006,20003],[20007,20012],[20008,20014],[20009,20018],[20010,20019],[20011,20020],[20012,20023],[20013,20031],[20014,20032],[20015,20034],[20016,20038],[20018,20042],[20019,20002]],"swords":[20001,20002,20003,20004,20005,20006,20007,20008,20009,20010,20011,20012,20013,20014,20015,20016,20018,20019,20020,20023,20024,20025,20026,20027,20028,20029,20031,20032,20034,20035,20036,20037,20038,20039,20041,20042]},"49":{"pairs":[[49001,49001],[49002,49002],[49003,49010],[49004,49011],[49005,49005],[49006,49015],[49007,49017],[49008,49016],[49009,49018],[49010,49024],[49011,49028],[49012,49030],[49013,49032],[49014,49033],[49015,49035],[49017,49037],[49018,49039],[49019,49040],[49020,49041],[49021,49043],[49022,49001]],"swords":[49001,49002,49003,49004,49005,49006,49007,49008,49009,49010,49011,49012,49013,49015,49016,49017,49018,49019,49020,49022,49023,49024,49026,49027,49028,49029,49030,49031,49032,49033,49034,49035,49037,49039,49040,49041,49042,49043]},"60":{"pairs":[[60001,60001],[60002,60007],[60003,60005],[60004,60010],[60005,60012],[60007,60014],[60008,60001],[60009,60001],[60010,60001]],"swords":[60001,60002,60003,60004,60005,60006,60007,60008,60009,60010,60012,60014]},"56":{"pairs":[[56001,56001],[56002,56003],[56003,56010],[56004,56013],[56005,56019],[56006,56022],[56008,56026],[56009,56030],[56010,56001],[56012,56001]],"swords":[56001,56002,56003,56004,56005,56006,56007,56008,56009,56010,56011,56012,56013,56014,56015,56016,56017,56019,56020,56021,56022,56023,56025,56026,56027,56028,56029,56030,56032]},"50":{"pairs":[[50001,50001],[50002,50008],[50003,50011],[50004,50012],[50005,50013],[50006,50016],[50007,50020],[50008,50030],[50009,50031],[50010,50032],[50011,50034]],"swords":[50001,50002,50003,50004,50005,50006,50007,50008,50010,50011,50012,50013,50014,50015,50016,50018,50019,50020,50021,50022,50023,50024,50026,50027,50029,50030,50031,50032,50033,50034]},"51":{"pairs":[[51001,51001],[51002,51001],[51003,51009],[51004,51012],[51005,51015],[51006,51023],[51007,51026],[51008,51030],[51009,51032]],"swords":[51001,51002,51003,51004,51005,51006,51007,51008,51009,51010,51012,51013,51015,51016,51017,51018,51020,51021,51022,51023,51024,51025,51026,51027,51029,51030,51031,51032]}};
   var WHO = [["drawch_cloud", 1, "Cloud", true], ["drawch_zack", 20, "Zack", false], ["drawch_ysephiroth", 49, "young Sephiroth", false], ["drawch_sephiroth", 60, "Sephiroth", false], ["drawch_angeal", 56, "Angeal", false], ["drawch_glenn", 50, "Glenn", false], ["drawch_matt", 51, "Matt", false]];
   // 11-05 (tester): the intro's giant - Iron Giant, Astral Iron Giant or Unyielding Giant at random (same skeleton,
   // other colours; no switch). (Demon Masamune was tried - bone-by-bone copy, mirrored - and dropped: too far off.)
@@ -5671,12 +5671,10 @@ setTimeout(function () {
         var p3 = function (n) { return ("00" + n).slice(-3); };
         var Base = img.class("Command.OutGame.Gacha.GachaCutsceneMainBase");
         var Setup = Base.method("Setup", 1);
-        // the "wear the costume?" check: blr x8 ; cmp w0,#1 ; b.ne  (first one in Setup, +0x1a8 in 4.0.0)
-        // 11-26: the scan starts 16 bytes in - another mod's hook on Setup (pc_skips.js) puts Frida's jump + its address
-        // literal there, which made the scan stop and this mod not install. The check is far past the prologue.
-        var chk = null, a = Setup.virtualAddress.add(16), prev = null;
+        // the "wear the costume?" check: blr x8 ; cmp w0,#1 ; b.ne  (first one in Setup)
+        var chk = null, a = Setup.virtualAddress, prev = null;
         for (var i = 0; i < 400 && !chk; i++) {
-          var ins; try { ins = Instruction.parse(a); } catch (e) { prev = null; a = a.add(4); continue; }
+          var ins = Instruction.parse(a);
           if (prev && prev.mnemonic === "blr" && ins.mnemonic === "cmp" && /^w0, #1$/.test(ins.opStr) && Instruction.parse(ins.next).mnemonic === "b.ne") chk = a;
           if (ins.mnemonic === "ret") break;
           prev = ins; a = ins.next;
@@ -6005,10 +6003,8 @@ setTimeout(function () {
             if (wp) loadPrefab(WAD, wp, "sword " + weapon, function (go) { wprefab = go; });
           } catch (e) { wlog("! load: " + e); }
         } });
-        var chkLogs = 0;
         Interceptor.attach(chk, function () {
           var p = pend; pend = null;
-          if (chkLogs++ < 20) wlog("costume check reached (" + (p ? "swap pending" : "nothing pending") + ", game says " + (this.context.x0.toInt32() & 0xff) + ")");
           if (!p) return;
           // 11-04 (tester: a Zack-only pull showed Cloud in Murasame garb): the game's own costume draw is only left alone
           // when Cloud is the one picked; any other swordsman replaces it too
@@ -6022,16 +6018,15 @@ setTimeout(function () {
           onEnter: function (a) { this.me = foe && foe !== 2509001 ? new I.Object(a[0]) : null; },
           onLeave: function () { if (this.me) try { swapFoe(this.me); } catch (e) { wlog("! foe swap: " + (e.stack || e)); } }
         });
-        var probeLogs = 0, setupLogs = 0;
+        var probeLogs = 0;
         Interceptor.attach(Setup.virtualAddress, {
           onEnter: function (a) {
             this.go = false;
-            // 11-26: one line per intro, and errors logged (a draw with nothing after "draw: ..." could not be explained)
-            if (setupLogs++ < 20) wlog("intro Setup: mode " + conf().mode + (own ? " (game's own)" : "") + ", outfit " + (prefab && !prefab.isNull() ? "loaded" : "NOT loaded") + ", sword " + (wprefab && !wprefab.isNull() ? "loaded" : "NOT loaded"));
             if (!conf().mode || own) return;
             if (!prefab || prefab.isNull() || !wprefab || wprefab.isNull()) { wlog("outfit/sword not loaded in time - this intro left as is"); return; }
-            try { this.me = new I.Object(a[0]); this.orig = this.me.field("_characterObject").value; pend = this; }
-            catch (e) { wlog("! Setup: " + (e.stack || e)); }
+            this.me = new I.Object(a[0]);
+            this.orig = this.me.field("_characterObject").value;
+            pend = this;
           },
           onLeave: function () {
             pend = null;
@@ -9985,16 +9980,17 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         }
         applySkipAll(); setInterval(applySkipAll, 1000);
         // draw scene + intro director
-        var drawScene = false, introDir = '', scene = null;
+        var drawScene = false, scene = null;
         HOOK.attach(gsb.method('OnBeginExecute', 1).virtualAddress, { onEnter: function (a) { drawScene = true; scene = a[0]; } });
         // 11-26 (owner): auto-tap presses the draw's own skip first - its button only sets _skipFlag (+0x70, <SetSkipButtonAction>
         // b__25_0) - so only what the game won't skip (a new weapon clears the flag) is tapped through; set again at every tap
         function gameSkip() { try { if (scene && !scene.isNull() && !scene.add(SKIPF).readU8()) { scene.add(SKIPF).writeU8(1); return true; } } catch (e) {} return false; }
         HOOK.attach(gsb.method('OnBeginCleanup', 1).virtualAddress, { onEnter: function () { drawScene = false; } });
-        HOOK.attach(ACS.class('Command.OutGame.Gacha.GachaCutsceneMainBase').method('Setup', 1).virtualAddress, { onEnter: function (a) {
-          try { introDir = new I.Object(a[0]).field('_playableDirector').value.handle.toString(); } catch (e) { introDir = ''; }
-          T('draw intro Setup (director ' + introDir + ')');
-        } });
+        // 11-26 (owner: Zack's foot missing from the first shot): no hook on GachaCutsceneMainBase.Setup - a second listener
+        // there stopped draw outfit's after-Setup fixes (foot, eyes, legs, hair, sword). The intro's own director is told
+        // apart by reading: its GameObject (or a parent) carries the GachaCutsceneMainBase. Unsure = treated as the intro.
+        var mainBaseT = ACS.class('Command.OutGame.Gacha.GachaCutsceneMainBase').type.object;
+        function isIntroDir(dir) { try { var c = dir.method('get_gameObject', 0).invoke().method('GetComponentInParent', 1).overload('System.Type').invoke(mainBaseT); return !c.isNull(); } catch (e) { return true; } }
         function clsName(o) { try { return o.readPointer().add(0x10).readPointer().readUtf8String(); } catch (e) { return ''; } }
         // Android: a closure is caught right after the call that allocates it (iOS: fixed addresses). Every call in the
         // method gets a probe after it; the first that hands back the closure class stays, the others are taken off.
@@ -10021,7 +10017,11 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         var dc4 = nested(wft, 'DisplayClass4_0'), THIS4 = fieldOff(dc4, '<>4__this', 0x18);
         var tapFn = new NativeFunction(dc4.method('<ProcessFrame>b__0', 1).virtualAddress, 'void', ['pointer', 'uint8', 'pointer']);
         var tapClos = [], waits = {};
-        catchAfterCalls(codeOf(wft, 'ProcessFrame', 3), 'DisplayClass4_0', function (c) { tapClos.push(c); if (tapClos.length > 32) tapClos.shift(); });
+        // 11-26 (owner: a draw intro lost its opening walk): the probes go in only once draw auto-tap is switched on, so with it
+        // off the game's tap code is untouched
+        var armers = [], armed = false;
+        function armProbes() { if (armed || !on('drawautotap')) return; armed = true; armers.forEach(function (f) { try { f(); } catch (e) { log('! drawautotap probes: ' + e); } }); }
+        armers.push(function () { catchAfterCalls(codeOf(wft, 'ProcessFrame', 3), 'DisplayClass4_0', function (c) { tapClos.push(c); if (tapClos.length > 32) tapClos.shift(); }); });
         function closureFor(beh, list, off) { for (var i = list.length - 1; i >= 0; i--) try { if (list[i].add(off).readPointer().equals(beh)) return list[i]; } catch (e) {} return null; }
         function tapLater(k, i) {
           setTimeout(function () { I.perform(function () {
@@ -10040,7 +10040,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         var tts = ACS.classes.filter(function (x) { return x.name === 'PlayableTapToSkipBehaviour'; })[0];
         var dc6 = nested(tts, 'DisplayClass6_0'), THIS6 = fieldOff(dc6, '<>4__this', 0x10);
         var skipFn = new NativeFunction(dc6.method('<SetEvent>b__0', 1).virtualAddress, 'void', ['pointer', 'uint8', 'pointer']);
-        catchAfterCalls(codeOf(tts, 'SetEvent', 2), 'DisplayClass6_0', function (c) {
+        armers.push(function () { catchAfterCalls(codeOf(tts, 'SetEvent', 2), 'DisplayClass6_0', function (c) {
           if (!on('drawautotap') || !drawScene) return;
           setTimeout(function () { I.perform(function () {
             if (!on('drawautotap') || !drawScene) return;
@@ -10048,13 +10048,14 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
               var beh = c.add(THIS6).readPointer(); if (beh.isNull()) return;
               gameSkip();
               var dir = new I.Object(beh).field('_director').value;
-              if (dir && dir.handle.toString() === introDir) return;
+              if (!dir || dir.isNull() || isIntroDir(dir)) return;
               var dn = ''; try { dn = String(dir.method('get_gameObject', 0).invoke().method('get_name', 0).invoke().content); } catch (e) {}
               skipFn(c, 0, NULL);
               if (n++ < 40) log('drawautotap: "tap to skip" pressed in ' + dn);
             } catch (e) { log('! drawautotap skip: ' + e); }
           }); }, 350);
-        });
+        }); });
+        armProbes(); setInterval(function () { I.perform(armProbes); }, 1000);
         // stamp sheet
         var ssm = ACS.class('Command.OutGame.Gacha.GachaStampSheetModalPresenter'), sheets = {};
         HOOK.attach(ssm.method('OnDestroy', 0).virtualAddress, { onEnter: function (a) { delete sheets[a[0].toString()]; } });
@@ -10075,6 +10076,8 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
 // <<< port:pc_skips.js
 
 
+
+
 // ---- ffec-mods-tab (11-03): a "Mods" tab in the game's own Settings window, its switches the game's own. Each switch
 // writes its key to ffec-features.json (the file every mod here reads; a key that isn't there means on).
 // How (settings probes, 11-03; Command.OutGame.Option): the window's tabs come from the OptionContentType[] handed to
@@ -10090,6 +10093,10 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
   // 11-26 (owner): laid out as PC Reunion's and iOS's (ff7ec-ios-build 94ebf68). grp = the Menu button a row sits under
   // (Battle, Story, Draws, Menus - PC order), so Battle and Menus can each have a "Skips" section; a new title starts a
   // section. Rows only for mods this script has; FORCED below are fixes with no row, always on.
+  var OUT_T = ["Matched", "Random", "Default"];
+  var OUTFIT = { n: 3, fmt: function (c) { return OUT_T[c] || "Matched"; },
+                 load: function (j) { return j.drawoutfitmix === true ? 1 : j.drawoutfit !== false ? 0 : 2; },
+                 apply: function (c) { writeFeat("drawoutfitmix", c === 1); writeFeat("drawoutfit", c !== 2); } };
   var ITEMS = [
     { grp: "Battle", key: "lbskip", title: "Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
@@ -10134,10 +10141,9 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
       desc: "One press of the draw's skip button skips every card, new weapons included." },
     { grp: "Draws", key: "drawmovieskip", title: "Draws", sub: true, def: false, label: "Skip button on weapon/outfit movies",
       desc: "New weapon and outfit movies get a skip button." },
-    { grp: "Draws", key: "drawoutfit", title: "Draw Intro Outfit", label: "Outfit + Sword: Matched", excl: "drawoutfitmix",
-      desc: "The swordsman in one of his outfits with its own sword. Both off: each in his default outfit + sword." },
-    { grp: "Draws", key: "drawoutfitmix", title: "Draw Intro Outfit", sub: true, label: "Outfit + Sword: Random", def: false, excl: "drawoutfit",
-      desc: "Any of his outfits with any sword. Only one of these two can be on." },
+    // 11-26 (owner, as iOS 94ebf68): one pips row for the two flags draw outfit reads (drawoutfit / drawoutfitmix)
+    { grp: "Draws", key: "drawoutfitsel", kind: "pips", st: OUTFIT, title: "Draw Intro Outfit", label: "Outfit + Sword",
+      desc: "Outfit and sword combo" },
     { grp: "Draws", key: "drawch_cloud", title: "Draw Intro Swordsman", label: "Cloud",
       desc: "Include Cloud. All off: the normal intro; only one on: just that character." },
     { grp: "Draws", key: "drawch_zack", title: "Draw Intro Swordsman", sub: true, label: "Zack", def: false, desc: "Include Zack." },
@@ -10369,6 +10375,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
           ch.push({ t: t, h: rectH(t) + (refGap - gap), gap: gap, k: o.list[i].it.key });
         }
         if (ch.some(function (x) { return Math.abs(x.gap) > 400; })) { o.gapsDone = false; if (gapLogs++ < 4) mlog("gaps: page not laid out yet (" + ch.map(function (x) { return Math.round(x.gap); }).join(", ") + ") - later"); return; }
+        o.list.forEach(function (x) { if (x.grp && !x.placed) { x.placed = true; try { placePips(x); } catch (e) { mlog("pips place: " + e); } } });
         ch.forEach(function (x) { setSecH(x.t, x.h); });
         if (gapLogs++ < 2) mlog("gaps: " + ch.map(function (x) { return x.k + " " + Math.round(x.gap) + "->" + Math.round(refGap); }).join(", "));
       }
@@ -10378,6 +10385,11 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         try { measureRef(pg); } catch (e) { mlog("gaps ref: " + e); }
         var list = [];
         ITEMS.filter(function (it) { return !win || inGroup(it, win); }).forEach(function (it) {
+          if (it.kind === "pips") {
+            var mp = null; try { mp = makePips(pg, it); } catch (e) { mlog("pips " + it.key + ": " + (e.stack || e)); }
+            if (mp) list.push({ go: mp.c, sw: null, it: it, grp: mp.grp });
+            return;
+          }
           if (it.kind === "stepper") {
             var ms = null; try { ms = makeStepper(pg, it); } catch (e) { mlog("stepper " + it.key + ": " + (e.stack || e)); }
             if (!ms) return;
@@ -10524,6 +10536,77 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         } catch (e) { mlog("stepper: prefab search " + e); }
         return volTpl;
       }
+      // ================= pips (11-26, as iOS 94ebf68): a copy of the Game page's section that holds a
+      // Command.UI.ToggleButtonGroup (the graphics quality row). The toggles get the item's labels, extras are hidden; our
+      // groups' ToggleButtonGroup.Select is watched and the picked index applied (st.apply). The game's own row is untouched:
+      // its presenter is wired to the original, not to our copy.
+      var TBGK = ACS.class("Command.UI.ToggleButtonGroup"), TBK = ACS.class("Command.UI.ToggleButton");
+      var pipGroups = {}, pipTreeLogged = false;
+      function compsIn(t, k) { var a = t.method("GetComponentsInChildren", 2).invoke(k.type.object, true), out = []; for (var i = 0; i < a.length; i++) out.push(a.get(i)); return out; }
+      function kidsOf(t) { var out = []; for (var c = 0, n = t.method("get_childCount").invoke(); c < n; c++) out.push(t.method("GetChild", 1).invoke(c)); return out; }
+      function goActive(t, v) { t.method("get_gameObject").invoke().method("SetActive", 1).invoke(v); }
+      function pipTree(t, d, pre) { if (d > 4) return; kidsOf(t).forEach(function (k) { mlog("pips tree: " + pre + nm(k)); pipTree(k, d + 1, pre + "  "); }); }
+      function makePips(pg, it) {
+        var tpl = null;
+        kidsOf(pg).forEach(function (k) { if (tpl || /^ffec-mod-/.test(nm(k))) return; if (compsIn(k, TBGK).length) tpl = k; });
+        if (!tpl) { mlog("pips: no section with a ToggleButtonGroup on the page"); return null; }
+        var c = INST.invoke(tpl.method("get_gameObject").invoke(), pg), t = c.method("get_transform").invoke();
+        c.method("set_name").invoke(Il2Cpp.string("ffec-mod-" + it.key));
+        c.method("SetActive", 1).invoke(true);
+        if (ADAPTER) { var ad = c.method("GetComponentsInChildren", 2).invoke(ADAPTER.type.object, true); for (var i = 0; i < ad.length; i++) ad.get(i).method("set_enabled").invoke(false); }
+        if (!pipTreeLogged) { pipTreeLogged = true; mlog("pips: template " + nm(tpl)); try { pipTree(t, 0, ""); } catch (e) { mlog("pips tree: " + e); } }
+        var grp = compsIn(t, TBGK)[0], tgl = compsIn(t, TBK), S = it.st;
+        if (tgl.length < S.n) { mlog("pips: only " + tgl.length + " toggles, need " + S.n); c.method("SetActive", 1).invoke(false); return null; }
+        tgl.forEach(function (b, i) {
+          var bt = b.method("get_transform").invoke();
+          kidsOf(bt).forEach(function (k) { if (/^recommend_text_locator/.test(nm(k))) goActive(k, false); });
+          if (i >= S.n) { goActive(bt, false); return; }
+          var tms = bt.method("GetComponentsInChildren", 2).invoke(TMPC.type.object, true);
+          for (var q = 0; q < tms.length; q++) tms.get(q).method("set_text").invoke(Il2Cpp.string(S.fmt(i)));
+        });
+        // the quality row's own note under the toggles (a top-level SectionDescription) is not ours
+        kidsOf(t).forEach(function (k) { if (nm(k) === "SectionDescription") goActive(k, false); });
+        setText(child(t, "pfb_out_game_option_parts_section_title/BackGround/TitleText"), it.title);
+        setText(child(t, NAME), it.label);
+        setText(child(t, DESC), it.desc);
+        pipGroups[grp.handle.toString()] = it;
+        var cur = S.load(readFeat());
+        syncing = true;
+        try { grp.method("Select", 3).overload("System.Int32", "System.Boolean", "System.Boolean").invoke(cur, true, false); } finally { syncing = false; }
+        mlog("pips: " + it.key + " row made (" + S.n + " of " + tgl.length + " toggles), " + S.fmt(cur));
+        return { c: c, t: t, grp: grp };
+      }
+      // PC layout (as iOS): the toggles on the description's line, a third of the way along the row (the short description
+      // to their left); done once the page is laid out (evenGaps)
+      function wX(t) { var r = rtOf(t); return r.method("get_position").invoke().field("x").value; }
+      function rectW(t) { try { return t.method("get_rect").invoke().field("m_Width").value; } catch (e) { return 0; } }
+      function lEdge(t) { var r = rtOf(t), sx = r.method("get_lossyScale").invoke().field("x").value, pv = r.method("get_pivot").invoke().field("x").value; return wX(t) - pv * rectW(t) * sx; }
+      function rEdge(t) { var r = rtOf(t), sx = r.method("get_lossyScale").invoke().field("x").value; return lEdge(t) + rectW(t) * sx; }
+      function placePips(x) {
+        var t = x.go.method("get_transform").invoke(), d = child(t, DESC), line = child(t, NAME), g = x.grp.method("get_transform").invoke(); if (!d || !line) return;
+        var sy = rtOf(d).method("get_lossyScale").invoke().field("y").value;
+        var tm = d.method("get_gameObject").invoke().method("GetComponent", 1).inflate(TMPC).invoke();
+        var lh = (tm.isNull() ? rectH(d) : tm.method("get_preferredHeight").invoke()) * sy;
+        var gsy = rtOf(g).method("get_lossyScale").invoke().field("y").value;
+        var dy = (wTop(d) - lh / 2) - (wTop(g) - rectH(g) * gsy / 2);
+        var dx = (lEdge(d) + (rEdge(line) - lEdge(d)) * 0.3) - lEdge(g);
+        var ps = rtOf(t).method("get_lossyScale").invoke(), lp = g.method("get_localPosition").invoke();
+        lp.field("x").value = lp.field("x").value + dx / ps.field("x").value; lp.field("y").value = lp.field("y").value + dy / ps.field("y").value;
+        g.method("set_localPosition").invoke(lp);
+        mlog("pips: moved beside the description (" + Math.round(dx / ps.field("x").value) + ", " + Math.round(dy / ps.field("y").value) + ")");
+      }
+      var tbgSel = TBGK.methods.filter(function (m) { return m.name === "Select" && m.parameterCount === 3 && m.parameters[0].type.name === "Command.UI.ToggleButton"; })[0];
+      Interceptor.attach(tbgSel.virtualAddress, {
+        onEnter: function (a) { this.it = (!syncing && modsOn) ? pipGroups[a[0].toString()] : null; this.g = a[0]; },
+        onLeave: function () {
+          if (!this.it) return;
+          var g = this.g, it = this.it;
+          // read after the game's own handling, on the main thread
+          setTimeout(function () { Il2Cpp.perform(function () {
+            try { var cidx = new Il2Cpp.Object(g).method("get_CurrentIndex").invoke(); it.st.apply(cidx); mlog("pips: " + it.key + " -> " + it.st.fmt(cidx)); } catch (e) { mlog("pips save: " + e); }
+          }, "main"); }, 0);
+        }
+      });
       function makeStepper(pg, it) {
         var tpl = volumeTemplate(); if (!tpl) return null;
         var c = INST.invoke(tpl.method("get_gameObject").invoke(), pg), t = c.method("get_transform").invoke();

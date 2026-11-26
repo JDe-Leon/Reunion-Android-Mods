@@ -14,6 +14,10 @@
   // 11-26 (owner): laid out as PC Reunion's and iOS's (ff7ec-ios-build 94ebf68). grp = the Menu button a row sits under
   // (Battle, Story, Draws, Menus - PC order), so Battle and Menus can each have a "Skips" section; a new title starts a
   // section. Rows only for mods this script has; FORCED below are fixes with no row, always on.
+  var OUT_T = ["Matched", "Random", "Default"];
+  var OUTFIT = { n: 3, fmt: function (c) { return OUT_T[c] || "Matched"; },
+                 load: function (j) { return j.drawoutfitmix === true ? 1 : j.drawoutfit !== false ? 0 : 2; },
+                 apply: function (c) { writeFeat("drawoutfitmix", c === 1); writeFeat("drawoutfit", c !== 2); } };
   var ITEMS = [
     { grp: "Battle", key: "lbskip", title: "Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
@@ -58,10 +62,9 @@
       desc: "One press of the draw's skip button skips every card, new weapons included." },
     { grp: "Draws", key: "drawmovieskip", title: "Draws", sub: true, def: false, label: "Skip button on weapon/outfit movies",
       desc: "New weapon and outfit movies get a skip button." },
-    { grp: "Draws", key: "drawoutfit", title: "Draw Intro Outfit", label: "Outfit + Sword: Matched", excl: "drawoutfitmix",
-      desc: "The swordsman in one of his outfits with its own sword. Both off: each in his default outfit + sword." },
-    { grp: "Draws", key: "drawoutfitmix", title: "Draw Intro Outfit", sub: true, label: "Outfit + Sword: Random", def: false, excl: "drawoutfit",
-      desc: "Any of his outfits with any sword. Only one of these two can be on." },
+    // 11-26 (owner, as iOS 94ebf68): one pips row for the two flags draw outfit reads (drawoutfit / drawoutfitmix)
+    { grp: "Draws", key: "drawoutfitsel", kind: "pips", st: OUTFIT, title: "Draw Intro Outfit", label: "Outfit + Sword",
+      desc: "Outfit and sword combo" },
     { grp: "Draws", key: "drawch_cloud", title: "Draw Intro Swordsman", label: "Cloud",
       desc: "Include Cloud. All off: the normal intro; only one on: just that character." },
     { grp: "Draws", key: "drawch_zack", title: "Draw Intro Swordsman", sub: true, label: "Zack", def: false, desc: "Include Zack." },
@@ -293,6 +296,7 @@
           ch.push({ t: t, h: rectH(t) + (refGap - gap), gap: gap, k: o.list[i].it.key });
         }
         if (ch.some(function (x) { return Math.abs(x.gap) > 400; })) { o.gapsDone = false; if (gapLogs++ < 4) mlog("gaps: page not laid out yet (" + ch.map(function (x) { return Math.round(x.gap); }).join(", ") + ") - later"); return; }
+        o.list.forEach(function (x) { if (x.grp && !x.placed) { x.placed = true; try { placePips(x); } catch (e) { mlog("pips place: " + e); } } });
         ch.forEach(function (x) { setSecH(x.t, x.h); });
         if (gapLogs++ < 2) mlog("gaps: " + ch.map(function (x) { return x.k + " " + Math.round(x.gap) + "->" + Math.round(refGap); }).join(", "));
       }
@@ -302,6 +306,11 @@
         try { measureRef(pg); } catch (e) { mlog("gaps ref: " + e); }
         var list = [];
         ITEMS.filter(function (it) { return !win || inGroup(it, win); }).forEach(function (it) {
+          if (it.kind === "pips") {
+            var mp = null; try { mp = makePips(pg, it); } catch (e) { mlog("pips " + it.key + ": " + (e.stack || e)); }
+            if (mp) list.push({ go: mp.c, sw: null, it: it, grp: mp.grp });
+            return;
+          }
           if (it.kind === "stepper") {
             var ms = null; try { ms = makeStepper(pg, it); } catch (e) { mlog("stepper " + it.key + ": " + (e.stack || e)); }
             if (!ms) return;
@@ -448,6 +457,77 @@
         } catch (e) { mlog("stepper: prefab search " + e); }
         return volTpl;
       }
+      // ================= pips (11-26, as iOS 94ebf68): a copy of the Game page's section that holds a
+      // Command.UI.ToggleButtonGroup (the graphics quality row). The toggles get the item's labels, extras are hidden; our
+      // groups' ToggleButtonGroup.Select is watched and the picked index applied (st.apply). The game's own row is untouched:
+      // its presenter is wired to the original, not to our copy.
+      var TBGK = ACS.class("Command.UI.ToggleButtonGroup"), TBK = ACS.class("Command.UI.ToggleButton");
+      var pipGroups = {}, pipTreeLogged = false;
+      function compsIn(t, k) { var a = t.method("GetComponentsInChildren", 2).invoke(k.type.object, true), out = []; for (var i = 0; i < a.length; i++) out.push(a.get(i)); return out; }
+      function kidsOf(t) { var out = []; for (var c = 0, n = t.method("get_childCount").invoke(); c < n; c++) out.push(t.method("GetChild", 1).invoke(c)); return out; }
+      function goActive(t, v) { t.method("get_gameObject").invoke().method("SetActive", 1).invoke(v); }
+      function pipTree(t, d, pre) { if (d > 4) return; kidsOf(t).forEach(function (k) { mlog("pips tree: " + pre + nm(k)); pipTree(k, d + 1, pre + "  "); }); }
+      function makePips(pg, it) {
+        var tpl = null;
+        kidsOf(pg).forEach(function (k) { if (tpl || /^ffec-mod-/.test(nm(k))) return; if (compsIn(k, TBGK).length) tpl = k; });
+        if (!tpl) { mlog("pips: no section with a ToggleButtonGroup on the page"); return null; }
+        var c = INST.invoke(tpl.method("get_gameObject").invoke(), pg), t = c.method("get_transform").invoke();
+        c.method("set_name").invoke(Il2Cpp.string("ffec-mod-" + it.key));
+        c.method("SetActive", 1).invoke(true);
+        if (ADAPTER) { var ad = c.method("GetComponentsInChildren", 2).invoke(ADAPTER.type.object, true); for (var i = 0; i < ad.length; i++) ad.get(i).method("set_enabled").invoke(false); }
+        if (!pipTreeLogged) { pipTreeLogged = true; mlog("pips: template " + nm(tpl)); try { pipTree(t, 0, ""); } catch (e) { mlog("pips tree: " + e); } }
+        var grp = compsIn(t, TBGK)[0], tgl = compsIn(t, TBK), S = it.st;
+        if (tgl.length < S.n) { mlog("pips: only " + tgl.length + " toggles, need " + S.n); c.method("SetActive", 1).invoke(false); return null; }
+        tgl.forEach(function (b, i) {
+          var bt = b.method("get_transform").invoke();
+          kidsOf(bt).forEach(function (k) { if (/^recommend_text_locator/.test(nm(k))) goActive(k, false); });
+          if (i >= S.n) { goActive(bt, false); return; }
+          var tms = bt.method("GetComponentsInChildren", 2).invoke(TMPC.type.object, true);
+          for (var q = 0; q < tms.length; q++) tms.get(q).method("set_text").invoke(Il2Cpp.string(S.fmt(i)));
+        });
+        // the quality row's own note under the toggles (a top-level SectionDescription) is not ours
+        kidsOf(t).forEach(function (k) { if (nm(k) === "SectionDescription") goActive(k, false); });
+        setText(child(t, "pfb_out_game_option_parts_section_title/BackGround/TitleText"), it.title);
+        setText(child(t, NAME), it.label);
+        setText(child(t, DESC), it.desc);
+        pipGroups[grp.handle.toString()] = it;
+        var cur = S.load(readFeat());
+        syncing = true;
+        try { grp.method("Select", 3).overload("System.Int32", "System.Boolean", "System.Boolean").invoke(cur, true, false); } finally { syncing = false; }
+        mlog("pips: " + it.key + " row made (" + S.n + " of " + tgl.length + " toggles), " + S.fmt(cur));
+        return { c: c, t: t, grp: grp };
+      }
+      // PC layout (as iOS): the toggles on the description's line, a third of the way along the row (the short description
+      // to their left); done once the page is laid out (evenGaps)
+      function wX(t) { var r = rtOf(t); return r.method("get_position").invoke().field("x").value; }
+      function rectW(t) { try { return t.method("get_rect").invoke().field("m_Width").value; } catch (e) { return 0; } }
+      function lEdge(t) { var r = rtOf(t), sx = r.method("get_lossyScale").invoke().field("x").value, pv = r.method("get_pivot").invoke().field("x").value; return wX(t) - pv * rectW(t) * sx; }
+      function rEdge(t) { var r = rtOf(t), sx = r.method("get_lossyScale").invoke().field("x").value; return lEdge(t) + rectW(t) * sx; }
+      function placePips(x) {
+        var t = x.go.method("get_transform").invoke(), d = child(t, DESC), line = child(t, NAME), g = x.grp.method("get_transform").invoke(); if (!d || !line) return;
+        var sy = rtOf(d).method("get_lossyScale").invoke().field("y").value;
+        var tm = d.method("get_gameObject").invoke().method("GetComponent", 1).inflate(TMPC).invoke();
+        var lh = (tm.isNull() ? rectH(d) : tm.method("get_preferredHeight").invoke()) * sy;
+        var gsy = rtOf(g).method("get_lossyScale").invoke().field("y").value;
+        var dy = (wTop(d) - lh / 2) - (wTop(g) - rectH(g) * gsy / 2);
+        var dx = (lEdge(d) + (rEdge(line) - lEdge(d)) * 0.3) - lEdge(g);
+        var ps = rtOf(t).method("get_lossyScale").invoke(), lp = g.method("get_localPosition").invoke();
+        lp.field("x").value = lp.field("x").value + dx / ps.field("x").value; lp.field("y").value = lp.field("y").value + dy / ps.field("y").value;
+        g.method("set_localPosition").invoke(lp);
+        mlog("pips: moved beside the description (" + Math.round(dx / ps.field("x").value) + ", " + Math.round(dy / ps.field("y").value) + ")");
+      }
+      var tbgSel = TBGK.methods.filter(function (m) { return m.name === "Select" && m.parameterCount === 3 && m.parameters[0].type.name === "Command.UI.ToggleButton"; })[0];
+      Interceptor.attach(tbgSel.virtualAddress, {
+        onEnter: function (a) { this.it = (!syncing && modsOn) ? pipGroups[a[0].toString()] : null; this.g = a[0]; },
+        onLeave: function () {
+          if (!this.it) return;
+          var g = this.g, it = this.it;
+          // read after the game's own handling, on the main thread
+          setTimeout(function () { Il2Cpp.perform(function () {
+            try { var cidx = new Il2Cpp.Object(g).method("get_CurrentIndex").invoke(); it.st.apply(cidx); mlog("pips: " + it.key + " -> " + it.st.fmt(cidx)); } catch (e) { mlog("pips save: " + e); }
+          }, "main"); }, 0);
+        }
+      });
       function makeStepper(pg, it) {
         var tpl = volumeTemplate(); if (!tpl) return null;
         var c = INST.invoke(tpl.method("get_gameObject").invoke(), pg), t = c.method("get_transform").invoke();

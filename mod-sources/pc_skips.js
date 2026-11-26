@@ -298,16 +298,17 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         }
         applySkipAll(); setInterval(applySkipAll, 1000);
         // draw scene + intro director
-        var drawScene = false, introDir = '', scene = null;
+        var drawScene = false, scene = null;
         HOOK.attach(gsb.method('OnBeginExecute', 1).virtualAddress, { onEnter: function (a) { drawScene = true; scene = a[0]; } });
         // 11-26 (owner): auto-tap presses the draw's own skip first - its button only sets _skipFlag (+0x70, <SetSkipButtonAction>
         // b__25_0) - so only what the game won't skip (a new weapon clears the flag) is tapped through; set again at every tap
         function gameSkip() { try { if (scene && !scene.isNull() && !scene.add(SKIPF).readU8()) { scene.add(SKIPF).writeU8(1); return true; } } catch (e) {} return false; }
         HOOK.attach(gsb.method('OnBeginCleanup', 1).virtualAddress, { onEnter: function () { drawScene = false; } });
-        HOOK.attach(ACS.class('Command.OutGame.Gacha.GachaCutsceneMainBase').method('Setup', 1).virtualAddress, { onEnter: function (a) {
-          try { introDir = new I.Object(a[0]).field('_playableDirector').value.handle.toString(); } catch (e) { introDir = ''; }
-          T('draw intro Setup (director ' + introDir + ')');
-        } });
+        // 11-26 (owner: Zack's foot missing from the first shot): no hook on GachaCutsceneMainBase.Setup - a second listener
+        // there stopped draw outfit's after-Setup fixes (foot, eyes, legs, hair, sword). The intro's own director is told
+        // apart by reading: its GameObject (or a parent) carries the GachaCutsceneMainBase. Unsure = treated as the intro.
+        var mainBaseT = ACS.class('Command.OutGame.Gacha.GachaCutsceneMainBase').type.object;
+        function isIntroDir(dir) { try { var c = dir.method('get_gameObject', 0).invoke().method('GetComponentInParent', 1).overload('System.Type').invoke(mainBaseT); return !c.isNull(); } catch (e) { return true; } }
         function clsName(o) { try { return o.readPointer().add(0x10).readPointer().readUtf8String(); } catch (e) { return ''; } }
         // Android: a closure is caught right after the call that allocates it (iOS: fixed addresses). Every call in the
         // method gets a probe after it; the first that hands back the closure class stays, the others are taken off.
@@ -334,7 +335,11 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         var dc4 = nested(wft, 'DisplayClass4_0'), THIS4 = fieldOff(dc4, '<>4__this', 0x18);
         var tapFn = new NativeFunction(dc4.method('<ProcessFrame>b__0', 1).virtualAddress, 'void', ['pointer', 'uint8', 'pointer']);
         var tapClos = [], waits = {};
-        catchAfterCalls(codeOf(wft, 'ProcessFrame', 3), 'DisplayClass4_0', function (c) { tapClos.push(c); if (tapClos.length > 32) tapClos.shift(); });
+        // 11-26 (owner: a draw intro lost its opening walk): the probes go in only once draw auto-tap is switched on, so with it
+        // off the game's tap code is untouched
+        var armers = [], armed = false;
+        function armProbes() { if (armed || !on('drawautotap')) return; armed = true; armers.forEach(function (f) { try { f(); } catch (e) { log('! drawautotap probes: ' + e); } }); }
+        armers.push(function () { catchAfterCalls(codeOf(wft, 'ProcessFrame', 3), 'DisplayClass4_0', function (c) { tapClos.push(c); if (tapClos.length > 32) tapClos.shift(); }); });
         function closureFor(beh, list, off) { for (var i = list.length - 1; i >= 0; i--) try { if (list[i].add(off).readPointer().equals(beh)) return list[i]; } catch (e) {} return null; }
         function tapLater(k, i) {
           setTimeout(function () { I.perform(function () {
@@ -353,7 +358,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
         var tts = ACS.classes.filter(function (x) { return x.name === 'PlayableTapToSkipBehaviour'; })[0];
         var dc6 = nested(tts, 'DisplayClass6_0'), THIS6 = fieldOff(dc6, '<>4__this', 0x10);
         var skipFn = new NativeFunction(dc6.method('<SetEvent>b__0', 1).virtualAddress, 'void', ['pointer', 'uint8', 'pointer']);
-        catchAfterCalls(codeOf(tts, 'SetEvent', 2), 'DisplayClass6_0', function (c) {
+        armers.push(function () { catchAfterCalls(codeOf(tts, 'SetEvent', 2), 'DisplayClass6_0', function (c) {
           if (!on('drawautotap') || !drawScene) return;
           setTimeout(function () { I.perform(function () {
             if (!on('drawautotap') || !drawScene) return;
@@ -361,13 +366,14 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
               var beh = c.add(THIS6).readPointer(); if (beh.isNull()) return;
               gameSkip();
               var dir = new I.Object(beh).field('_director').value;
-              if (dir && dir.handle.toString() === introDir) return;
+              if (!dir || dir.isNull() || isIntroDir(dir)) return;
               var dn = ''; try { dn = String(dir.method('get_gameObject', 0).invoke().method('get_name', 0).invoke().content); } catch (e) {}
               skipFn(c, 0, NULL);
               if (n++ < 40) log('drawautotap: "tap to skip" pressed in ' + dn);
             } catch (e) { log('! drawautotap skip: ' + e); }
           }); }, 350);
-        });
+        }); });
+        armProbes(); setInterval(function () { I.perform(armProbes); }, 1000);
         // stamp sheet
         var ssm = ACS.class('Command.OutGame.Gacha.GachaStampSheetModalPresenter'), sheets = {};
         HOOK.attach(ssm.method('OnDestroy', 0).virtualAddress, { onEnter: function (a) { delete sheets[a[0].toString()]; } });

@@ -43,12 +43,10 @@
         var p3 = function (n) { return ("00" + n).slice(-3); };
         var Base = img.class("Command.OutGame.Gacha.GachaCutsceneMainBase");
         var Setup = Base.method("Setup", 1);
-        // the "wear the costume?" check: blr x8 ; cmp w0,#1 ; b.ne  (first one in Setup, +0x1a8 in 4.0.0)
-        // 11-26: the scan starts 16 bytes in - another mod's hook on Setup (pc_skips.js) puts Frida's jump + its address
-        // literal there, which made the scan stop and this mod not install. The check is far past the prologue.
-        var chk = null, a = Setup.virtualAddress.add(16), prev = null;
+        // the "wear the costume?" check: blr x8 ; cmp w0,#1 ; b.ne  (first one in Setup)
+        var chk = null, a = Setup.virtualAddress, prev = null;
         for (var i = 0; i < 400 && !chk; i++) {
-          var ins; try { ins = Instruction.parse(a); } catch (e) { prev = null; a = a.add(4); continue; }
+          var ins = Instruction.parse(a);
           if (prev && prev.mnemonic === "blr" && ins.mnemonic === "cmp" && /^w0, #1$/.test(ins.opStr) && Instruction.parse(ins.next).mnemonic === "b.ne") chk = a;
           if (ins.mnemonic === "ret") break;
           prev = ins; a = ins.next;
@@ -377,10 +375,8 @@
             if (wp) loadPrefab(WAD, wp, "sword " + weapon, function (go) { wprefab = go; });
           } catch (e) { wlog("! load: " + e); }
         } });
-        var chkLogs = 0;
         Interceptor.attach(chk, function () {
           var p = pend; pend = null;
-          if (chkLogs++ < 20) wlog("costume check reached (" + (p ? "swap pending" : "nothing pending") + ", game says " + (this.context.x0.toInt32() & 0xff) + ")");
           if (!p) return;
           // 11-04 (tester: a Zack-only pull showed Cloud in Murasame garb): the game's own costume draw is only left alone
           // when Cloud is the one picked; any other swordsman replaces it too
@@ -394,16 +390,15 @@
           onEnter: function (a) { this.me = foe && foe !== 2509001 ? new I.Object(a[0]) : null; },
           onLeave: function () { if (this.me) try { swapFoe(this.me); } catch (e) { wlog("! foe swap: " + (e.stack || e)); } }
         });
-        var probeLogs = 0, setupLogs = 0;
+        var probeLogs = 0;
         Interceptor.attach(Setup.virtualAddress, {
           onEnter: function (a) {
             this.go = false;
-            // 11-26: one line per intro, and errors logged (a draw with nothing after "draw: ..." could not be explained)
-            if (setupLogs++ < 20) wlog("intro Setup: mode " + conf().mode + (own ? " (game's own)" : "") + ", outfit " + (prefab && !prefab.isNull() ? "loaded" : "NOT loaded") + ", sword " + (wprefab && !wprefab.isNull() ? "loaded" : "NOT loaded"));
             if (!conf().mode || own) return;
             if (!prefab || prefab.isNull() || !wprefab || wprefab.isNull()) { wlog("outfit/sword not loaded in time - this intro left as is"); return; }
-            try { this.me = new I.Object(a[0]); this.orig = this.me.field("_characterObject").value; pend = this; }
-            catch (e) { wlog("! Setup: " + (e.stack || e)); }
+            this.me = new I.Object(a[0]);
+            this.orig = this.me.field("_characterObject").value;
+            pend = this;
           },
           onLeave: function () {
             pend = null;
