@@ -371,6 +371,9 @@
           apply("SKIP - racing to the hit");
         };
         safeAttach("skc.method('<Awake>b__14_1').virtualAddress", skc.method("<Awake>b__14_1").virtualAddress, { onEnter: function () { doSkip(); } });
+        // 11-26 (as iOS eae503c): "Press skip by itself" (pc_skips.js) calls this; true when a limit break / boss skill
+        // skip or speed-up was started
+        globalThis.ffecLbSkip = function () { if (!activeMode() || pressed) return false; doSkip(); return !!pressed; };
         bs.method("SkipCutscene").implementation = function () {
           if (activeMode()) { doSkip(); return; }
           return this.method("SkipCutscene").invoke();

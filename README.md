@@ -14,6 +14,7 @@ the Reunion app, plus the app-side patcher changes that inject it.
 | `deprotect-src/` | decompiled init classes used to understand/strip the protection |
 | `tools/port_ios.py` | ports Reunion's PC mods to Android from their committed iOS ports (same bridge API): `gap` table, `convert`, `splice` into the bundle with a parse check, adb `push`/`restart`/`log`; Android rewrites it does are in its header |
 | `mod-sources/reunion_pc.js`, `gc_skip.js` | PC mods via the iOS ports (made by port_ios.py; header names the iOS commit) |
+| `mod-sources/pc_skips.js` | PC ffec-core.js switches (movie skip buttons, battle auto-skip, intro, draw/stamp skips and auto-taps, faster menus) from the iOS ports, hand-edited for Android (no iOS addresses) |
 | `tools/ffec_text.py` | offline lookup of game text / master data (costume, weapon, character names and ids); key read locally, never stored |
 | `HANDOFF.md`, `COOP-TITLES-AND-LOBBY.md` | notes |
 
