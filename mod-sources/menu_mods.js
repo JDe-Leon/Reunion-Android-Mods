@@ -11,67 +11,70 @@
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec", FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
   function mlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [mods-tab] " + s + "\n"); f.close(); } catch (e) {} }
   var MODS = 100, GAME = 0, TRACKING_AD = -1;
+  // 11-26 (owner): laid out as PC Reunion's and iOS's (ff7ec-ios-build 94ebf68). grp = the Menu button a row sits under
+  // (Battle, Story, Draws, Menus - PC order), so Battle and Menus can each have a "Skips" section; a new title starts a
+  // section. Rows only for mods this script has; FORCED below are fixes with no row, always on.
   var ITEMS = [
-    { key: "lbskip", title: "Animation Skips", label: "Limit Break skip button",
+    { grp: "Battle", key: "lbskip", title: "Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
-    { key: "bossskip", title: "Animation Skips", sub: true, label: "Enemy Skill skip button",
+    { grp: "Battle", key: "bossskip", title: "Skips", sub: true, label: "Enemy Skill skip button",
       desc: "Solo fights: a skip button on boss skills. Races to the last hit, shows it and its damage, then ends." },
-    { key: "turbo", kind: "stepper", title: "Battle Turbo", label: "Battle speed",
-      desc: "Solo fights run faster on top of the game's own speed button, from x1 (normal speed) to x3. From the next fight." },
-    { key: "iconrows", title: "Buff/Debuff Icons", label: "Show all icons",
-      desc: "Every buff and debuff at once, 7 to a row, up to 3 rows, instead of 6 at a time. From the next title screen or game start." },
-    { key: "bufftimers", title: "Buff/Debuff Icons", sub: true, label: "Countdown on icons (timers)",
-      desc: "A seconds countdown on each buff, debuff and status icon for its last 9 seconds." },
-    { key: "atbeven", title: "ATB Segments", label: "Even ATB segments",
-      desc: "Extra ATB (from memoria etc.) gets segments as wide as the normal ones; shows up to 10. From the next fight." },
-    { key: "drawoutfit", title: "Draw Intro Outfit", label: "Matching outfit + sword", excl: "drawoutfitmix",
-      desc: "Draw intros show the swordsman in a random outfit holding that outfit's own sword." },
-    { key: "drawoutfitmix", title: "Draw Intro Outfit", sub: true, label: "Random outfit + sword", def: false, excl: "drawoutfit",
-      desc: "A random outfit and a random sword, picked separately. Only one of these two can be on." },
-    { key: "drawch_cloud", title: "Draw Intro Swordsman", label: "Cloud",
-      desc: "Who fights in the draw intro: one of the characters switched on here, picked at random each time (all off: Cloud), in one of his outfits with the sword set above." },
-    { key: "drawch_zack", title: "Draw Intro Swordsman", sub: true, label: "Zack", def: false,
-      desc: "Zack in one of his outfits." },
-    { key: "drawch_ysephiroth", title: "Draw Intro Swordsman", sub: true, label: "Young Sephiroth", def: false,
-      desc: "Sephiroth (Shinra's Hero) in one of his outfits." },
-    { key: "drawch_sephiroth", title: "Draw Intro Swordsman", sub: true, label: "Sephiroth", def: false,
-      desc: "Sephiroth (Original) in one of his outfits." },
-    { key: "drawch_angeal", title: "Draw Intro Swordsman", sub: true, label: "Angeal", def: false,
-      desc: "Angeal in one of his outfits." },
-    { key: "drawch_glenn", title: "Draw Intro Swordsman", sub: true, label: "Glenn", def: false,
-      desc: "Glenn in one of his outfits, with his axe." },
-    { key: "drawch_matt", title: "Draw Intro Swordsman", sub: true, label: "Matt", def: false,
-      desc: "Matt in one of his outfits." },
-    { key: "stampsheetskip", title: "Stamp Sheet", label: "Skip to the final stamp",
-      desc: "Tap the screen while the stamp sheet after a draw is stamping: it races to the last stamp." },
-    { key: "noticesnew", title: "Notices", label: "Open only for new notices",
-      desc: "The notices window opens by itself after login only when there's a notice you haven't read. The notices button still opens it." },
-    { key: "fastdl", title: "Downloads", label: "Fast downloads",
-      desc: "Up to 32 downloads at once instead of 8 while the game starts up. From the next time the game starts." },
-    { key: "partyshare", title: "Party Copy / Paste", label: "Team codes",
-      desc: "Copy also gets the team's Reunion code (on the clipboard). Paste opens Paste/Import: Paste puts this device's copied team in the slot, Import brings in a team by its code." },
-    { key: "homemusic", title: "Home Music", label: "Music box on Home",
-      desc: "A drop-up box in the bottom-right corner of Home: pick the song for Home and the menus that share it (or silence)." },
-    { key: "maxdamage", title: "Max Damage Challenge", label: "Fight on the phone",
-      desc: "Max Damage Challenge fights run on the phone instead of a battle server (our servers have none)." },
-    { key: "text", title: "Scenes", label: "Faster story text", def: false,
+    { grp: "Battle", key: "enemy", title: "Skips", sub: true, label: "Boss movie skip button",
+      desc: "A skip button on boss skill movies in battle." },
+    { grp: "Battle", key: "turbo", kind: "stepper", title: "Battle Speed", label: "Battle turbo",
+      desc: "Speeds up solo fights, from the next fight." },
+    { grp: "Battle", key: "atbeven", title: "Battle HUD", label: "Improve ATB bar spacing",
+      desc: "Extra ATB segments are as wide as the normal ones." },
+    { grp: "Battle", key: "iconrows", title: "Battle HUD", sub: true, label: "Improve buff/debuff icon layout",
+      desc: "Every buff, debuff and status icon at once, 7 to a row, up to 3 rows." },
+    { grp: "Battle", key: "bufftimers", title: "Battle HUD", sub: true, label: "Buff/debuff countdown timers",
+      desc: "Countdown timers on buffs, debuffs and status icons for their last 9 seconds." },
+    { grp: "Story", key: "text", title: "Scenes", label: "Faster story text", def: false,
       desc: "Story text types three times as fast." },
-    { key: "storyskip", title: "Scenes", sub: true, label: "Auto-skip story scenes", def: false,
+    { grp: "Story", key: "storyskip", title: "Scenes", sub: true, label: "Auto-skip story scenes", def: false,
       desc: "Story scenes and battle dialogue skip on their own where the game offers SKIP." },
-    { key: "storychoice", title: "Scenes", sub: true, label: "Random story choices", def: false,
+    { grp: "Story", key: "storychoice", title: "Scenes", sub: true, label: "Random story choices", def: false,
       desc: "A story choice window gets one of its choices picked at random." },
     // one key, two switches: "storyretry" is "retry", "quit" or "ask" (both off). key=value rows: see isOn / saveItem
-    { key: "storyretry=retry", title: "Story Battles", label: "Lost a story battle: Retry", def: false, excl: "storyretry=quit",
+    { grp: "Story", key: "storyretry=retry", title: "Story Battles", label: "Lost a story battle: Retry", def: false, excl: "storyretry=quit",
       desc: "The \"Retry?\" box after losing a story battle answers Retry by itself." },
-    { key: "storyretry=quit", title: "Story Battles", sub: true, label: "Lost a story battle: Quit", def: false, excl: "storyretry=retry",
+    { grp: "Story", key: "storyretry=quit", title: "Story Battles", sub: true, label: "Lost a story battle: Quit", def: false, excl: "storyretry=retry",
       desc: "Or answers Quit. Only one of these two can be on; both off: the game asks as usual." },
-    { key: "dungeonspeed", title: "Story Battles", sub: true, label: "Dungeon speed in story dungeons", def: false,
-      desc: "The game's Dungeon Movement Speed setting works in story dungeons too, while you have the controls." },
-    { key: "chapternames", title: "Story Screen", label: "Show chapter names", def: false,
+    { grp: "Story", key: "dungeonspeed", title: "Story Battles", sub: true, label: "Dungeon Speed in story dungeons", def: false,
+      desc: "The game's Dungeon Movement Speed setting works in story dungeons too." },
+    { grp: "Story", key: "chapternames", title: "Story Screen", label: "Show chapter names", def: false,
       desc: "Chapter names in the Story chapter list." },
-    { key: "storyheading", title: "Story Screen", sub: true, label: "Title name as the Story heading", def: false,
-      desc: "The Story screen's heading shows the title's name (from the next time the screen opens)." }
+    { grp: "Story", key: "storyheading", title: "Story Screen", sub: true, label: "Title name as the Story heading", def: false,
+      desc: "The Story screen's heading shows the title's name." },
+    { grp: "Draws", key: "drawoutfit", title: "Draw Intro Outfit", label: "Outfit + Sword: Matched", excl: "drawoutfitmix",
+      desc: "The swordsman in one of his outfits with its own sword. Both off: each in his default outfit + sword." },
+    { grp: "Draws", key: "drawoutfitmix", title: "Draw Intro Outfit", sub: true, label: "Outfit + Sword: Random", def: false, excl: "drawoutfit",
+      desc: "Any of his outfits with any sword. Only one of these two can be on." },
+    { grp: "Draws", key: "drawch_cloud", title: "Draw Intro Swordsman", label: "Cloud",
+      desc: "Include Cloud. All off: the normal intro; only one on: just that character." },
+    { grp: "Draws", key: "drawch_zack", title: "Draw Intro Swordsman", sub: true, label: "Zack", def: false, desc: "Include Zack." },
+    { grp: "Draws", key: "drawch_ysephiroth", title: "Draw Intro Swordsman", sub: true, label: "Young Sephiroth", def: false, desc: "Include Young Sephiroth." },
+    { grp: "Draws", key: "drawch_sephiroth", title: "Draw Intro Swordsman", sub: true, label: "Sephiroth", def: false, desc: "Include Sephiroth." },
+    { grp: "Draws", key: "drawch_angeal", title: "Draw Intro Swordsman", sub: true, label: "Angeal", def: false, desc: "Include Angeal." },
+    { grp: "Draws", key: "drawch_glenn", title: "Draw Intro Swordsman", sub: true, label: "Glenn", def: false, desc: "Include Glenn." },
+    { grp: "Draws", key: "drawch_matt", title: "Draw Intro Swordsman", sub: true, label: "Matt", def: false, desc: "Include Matt." },
+    { grp: "Draws", key: "stampsheetskip", title: "Stamp Sheet", label: "Skip to the final stamp",
+      desc: "The stamp sheet animation after a draw races to the last stamp when tapped." },
+    { grp: "Menus", key: "tutorialskip", title: "Skips", def: false, label: "Close tutorial pop-ups",
+      desc: "Tutorial pop-ups close by themselves." },
+    { grp: "Menus", key: "eventseen", title: "Skips", sub: true, def: false, label: "Skip Reunion card intros",
+      desc: "Event cards open instantly, no first-time intro movie and Event info sheet." },
+    { grp: "Menus", key: "exchangemax", title: "Menu Behaviour", label: "Exchange picker goes up to 9,999",
+      desc: "The exchange quantity picker goes up to 9,999 instead of 999." },
+    { grp: "Menus", key: "steadytabs", title: "Menu Behaviour", sub: true, label: "Stage cards stay on your tab", def: false,
+      desc: "Stage cards stop flipping between Rewards and Battle Effects." },
+    { grp: "Menus", key: "partyshare", title: "Menu Behaviour", sub: true, label: "Party Copy/Paste Team Codes",
+      desc: "Copy also gets the team's Reunion code (on the clipboard). Paste opens Paste/Import: Paste puts this device's copied team in the slot, Import brings in a team by its code." },
+    { grp: "Menus", key: "homemusic", title: "Menu Behaviour", sub: true, label: "Music Box on Home",
+      desc: "A drop-up box in the bottom-right corner of Home: pick the song for Home and the menus that share it (or silence it)." }
   ];
+  // 11-26 (owner, as iOS): fixes with no menu row, always on (a saved "off" from the old menu is put back on at load)
+  var FORCED = ["fastsave", "guildtabs", "homeloop", "drawlist", "makoheader", "synthpages", "exshadow", "menuclean", "bonustabs", "lbkeep", "maxdamage", "gcskip", "noticesnew", "fastdl"];
   // the file's keys; {} if it does not exist yet; null if it can't be read right now (never saved over: it would wipe the other keys)
   function readFeatOrNull() {
     for (var i = 0; i < 3; i++) {
@@ -98,15 +101,16 @@
       return true;
     } catch (e) { mlog("write: " + e); return false; }
   }
-  // the Menu window's buttons; each shows the rows whose title is listed
+  // the Menu window's buttons, in PC Reunion's order; each shows the rows whose grp is its name
   var GROUPS = [
-    { name: "Battle", icon: "img_ui_common_icon_battle_skip", titles: ["Animation Skips", "Battle Turbo", "Buff/Debuff Icons", "ATB Segments", "Max Damage Challenge"] },
-    { name: "Draws", icon: "img_ui_common_icon_gift", titles: ["Draw Intro Outfit", "Draw Intro Swordsman", "Stamp Sheet"] },
-    { name: "Story", icon: "img_ui_common_icon_news", titles: ["Scenes", "Story Battles", "Story Screen"] },
-    { name: "Menus", icon: "img_ui_common_icon_home_bg", titles: ["Notices", "Downloads", "Party Copy / Paste", "Home Music"] }
+    { name: "Battle", icon: "img_ui_common_icon_battle_skip" },
+    { name: "Story", icon: "img_ui_common_icon_news" },
+    { name: "Draws", icon: "img_ui_common_icon_gift" },
+    { name: "Menus", icon: "img_ui_common_icon_home_bg" }
   ];
   var YELLOW = "img_ui_common_btn_positive_yellow";   // the buttons' background, so the section stands out
-  function inGroup(it, g) { return GROUPS.some(function (x) { return x.name === g && x.titles.indexOf(it.title) >= 0; }); }
+  function inGroup(it, g) { return it.grp === g; }
+  (function () { var j = readFeatOrNull(); if (!j) return; var on = FORCED.filter(function (k) { return j[k] === false; }); on.forEach(function (k) { writeFeat(k, true); }); if (on.length) mlog("fixes put back on: " + on.join(", ")); })();
   setTimeout(function () { Il2Cpp.perform(function () {
     try {
       var I = Il2Cpp, ACS = Il2Cpp.domain.assembly("Assembly-CSharp").image, CORE = Il2Cpp.domain.assembly("UnityEngine.CoreModule").image;

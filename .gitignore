@@ -22,3 +22,5 @@
 *.keystore
 *.log
 __pycache__/
+/tools/device-logs/
+/tools/.parsecheck.js

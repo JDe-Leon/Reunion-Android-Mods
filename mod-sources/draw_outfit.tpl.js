@@ -25,7 +25,11 @@
     var j = {}; try { j = JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) {}
     // 11-04 (tester): every swordsman switched on is in the pool, one picked at random per intro; nothing on: Cloud
     var who = WHO.filter(function (w) { return w[3] ? j[w[0]] !== false : j[w[0]] === true; }).map(function (w) { return w[1]; });
-    cfg = { mode: j.drawoutfitmix === true ? "mix" : j.drawoutfit !== false ? "pair" : null, who: who.length ? who : [1], force: typeof j.drawforce === "string" ? j.drawforce : "" };
+    // 11-26 (owner, as iOS 94ebf68): "Default" (both outfit switches off) still swaps in the picked swordsmen, each in his
+    // default outfit + sword (the first CharacterCostume pair); with only Cloud picked that is the game's own intro, left alone
+    if (!who.length) who = [1];
+    var md = j.drawoutfitmix === true ? "mix" : j.drawoutfit !== false ? "pair" : "base";
+    cfg = { mode: md === "base" && who.length === 1 && who[0] === 1 ? null : md, who: who, force: typeof j.drawforce === "string" ? j.drawforce : "" };
     return cfg;
   }
   var nameOfChar = function (id) { var w = WHO.filter(function (x) { return x[1] === id; })[0]; return w ? w[2] : "ch" + id; };
@@ -328,7 +332,7 @@
             return;
           }
         };
-        var keep = [], gen = 0, who = 1, outfit = 0, weapon = 0, prefab = null, wprefab = null, pend = null, pathLogs = 0;
+        var keep = [], gen = 0, own = false, who = 1, outfit = 0, weapon = 0, prefab = null, wprefab = null, pend = null, pathLogs = 0;
         var loadPrefab = function (k, p, what, done) {
           var my = gen;
           var cb = I.delegate(Action1.inflate(k), function (d) {
@@ -350,9 +354,11 @@
         Interceptor.attach(img.class("Command.OutGame.Gacha.GachaSceneBehaviour").method("OnBeginLoad").virtualAddress, { onEnter: function () {
           gen++; keep = []; prefab = null; wprefab = null; pend = null;
           try { loadFoe(); } catch (e) { wlog("! foe: " + e); }
+          own = false;
           var c = conf(); if (!c.mode) return;
           who = c.who[Math.floor(Math.random() * c.who.length)];
-          var d = DATA[who], pr = d.pairs[Math.floor(Math.random() * d.pairs.length)];
+          var d = DATA[who], pr = c.mode === "base" ? d.pairs[0] : d.pairs[Math.floor(Math.random() * d.pairs.length)];
+          if (c.mode === "base" && who === 1 && !c.force) { own = true; wlog("next intro: Cloud in his default outfit - the game's own"); return; }
           // testing (as PC): "drawforce": "<character>:<outfit>" (e.g. "20:20016") picks that character and outfit every time
           if (c.force) {
             var fm = /^(\d+):(\d+)$/.exec(c.force), fd = fm && DATA[+fm[1]], fp = fd && fd.pairs.filter(function (x) { return x[0] === +fm[2]; })[0];
@@ -388,7 +394,7 @@
         Interceptor.attach(Setup.virtualAddress, {
           onEnter: function (a) {
             this.go = false;
-            if (!conf().mode) return;
+            if (!conf().mode || own) return;
             if (!prefab || prefab.isNull() || !wprefab || wprefab.isNull()) { wlog("outfit/sword not loaded in time - this intro left as is"); return; }
             this.me = new I.Object(a[0]);
             this.orig = this.me.field("_characterObject").value;
@@ -429,7 +435,7 @@
               nt.method("set_localRotation").invoke(sword.method("get_localRotation").invoke());
               nt.method("set_localScale").invoke(sword.method("get_localScale").invoke());
               sword.method("get_gameObject").invoke().method("SetActive").invoke(false);
-              wlog(nameOfChar(who) + " in outfit " + outfit + " with sword " + weapon + (conf().mode === "mix" ? " (mixed)" : " (its own)"));
+              wlog(nameOfChar(who) + " in outfit " + outfit + " with sword " + weapon + (conf().mode === "mix" ? " (mixed)" : conf().mode === "base" ? " (default)" : " (its own)"));
             } catch (e) { wlog("! " + e); }
           }
         });

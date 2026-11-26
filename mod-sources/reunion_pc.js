@@ -1,0 +1,713 @@
+// ---- port:reunion_pc.js (port_ios.py from ff7ec-ios-build/diag/ffec-reunionpc-logic.js @a11700d, dropped: notices, the PC way, movie skip buttons)
+// (port_ios.py) the iOS mods' hook wrapper is Frida's Interceptor itself here; their send() lines go to the log
+if (!globalThis.HOOK) globalThis.HOOK = Interceptor;
+if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
+if (!globalThis.__portReady) (function () { var t0 = Date.now(); globalThis.__portReady = function () {
+  if (Date.now() - t0 < 20000) return false;
+  try { return !Il2Cpp.exports.getCorlib().isNull(); } catch (e) { return false; } }; })();
+if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Object.create(Il2Cpp);
+  o.perform = function (block, flag) { return Il2Cpp.perform(block, flag || 'main'); }; return o; };
+/* iOS ports of Reunion's PC mods (Jabro's reunion-mods/, game 4.0.0 on PC), through ffec-bridge.js (globalThis.Il2Cpp).
+ * Each section keeps the PC mod's logic and switch name; only what iOS needs changed: names instead of PC addresses
+ * (resolved through the bridge, so a game update doesn't break them), Documents/ffec paths, __portSend() logging, HOOK instead
+ * of Interceptor, and no PC-only checks (hosts file, x64 byte checks). Switches: ffec-features.json or the live switch
+ * (globalThis.ffecOnFlag), same keys as PC.
+ * Not ported: short-stage-cards (owner-only on PC: the launcher strips cardheight).
+ * Also not ported: skip-logos - on iOS the mods load ~12 s after launch (after the monitor freeze), usually after the logos.
+ *   plain-asset-list - tried 11-25: with the asset list saved plain, an update's new asset never finished loading
+ *   (black screen after the title, one crash at start); iOS has no launcher tidying that file as PC's does.
+ *   homeloop   - no-wallpaper-flash   one home wallpaper: no fade through black every ~9 s
+ *   fastsave   - no-save-freeze       the ~3 s freeze after some server replies (NEW-mark save written once, not per battle)
+ *   drawlist   - victory-draws        a tap in the Victory Draw list opens the draw that was tapped (after scrolling)
+ *   steadytabs - steady-tabs          event stage cards stay on the tab you picked (off by default)
+ *   guildtabs  - fast-guild-records   Guild Records' Guild / Individual switch without the ~340 ms freeze
+ *   bonustabs  - event-bonus-tabs     Party screen: no tab per open event; a card fight shows its own event's tab
+ *   exchangemax - exchange-9999       the exchange quantity picker goes to 9,999 instead of 999
+ *   eventseen  - skip-card-intros     Reunion's cards (9890..9999) open without their first-time intro (off: owner-only on PC)
+ *   makoheader - mako-gem-header      Mako Gem Exchange's header shows the open tab's own gems
+ *   synthpages - synthesis-pages      Synthesis cards keep their orb; page 2 no longer shows "--" cards
+ *   tutorialskip - close-tutorials    picture tutorials close by themselves (off by default, as on PC)
+ *   exshadow   - text-shadows         soft shadow under text on Exchange tiles, the shop window and the Menu
+ *   menuclean  - text-shadows         Menu: the Season Pass button hidden
+ *   lbkeep     - keep-ally-limit      an ally skill's Limit gauge gain isn't lost when the receiver is mid-action
+ */
+(function reunionPc() {
+  if (!globalThis.Il2Cpp || !__portReady()) { setTimeout(reunionPc, 1000); return; }
+  var I = __portIl2Cpp();
+  function getenv(n) { try { var g = new NativeFunction(Module.findGlobalExportByName('getenv'), 'pointer', ['pointer']); var h = g(Memory.allocUtf8String(n)); return h.isNull() ? null : h.readUtf8String(); } catch (e) { return null; } }
+  var FF = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-features.json';
+  var LG = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-reunionpc.log';
+  function flog(s) { try { var f = new File(LG, 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} }
+  function logger(tag) { var n = 0; return function (s) { if (n++ > 200) return; try { __portSend('[' + tag + '] ' + s); } catch (e) {} flog('[' + tag + '] ' + s); }; }
+  var T = function (s) { flog('  . ' + s); };   // 11-25 step trace (written at once, so a hang shows where it stopped)
+  var ON = {}, readAt = 0, DEF = { homeloop: true, fastsave: true, drawlist: true, steadytabs: false, guildtabs: true, bonustabs: true, lbkeep: true, exchangemax: true, eventseen: false, makoheader: true, synthpages: true, tutorialskip: false, exshadow: true, menuclean: true, noticesnew: true, enemy: true, unlockskip: false, drawmovieskip: false };
+  function on(k) {
+    var t = Date.now();
+    if (t - readAt > 1000) {
+      readAt = t;
+      var j = {}; try { j = JSON.parse(File.readAllText(FF).replace(/^﻿/, '')); } catch (e) {}
+      for (var key in DEF) ON[key] = (j[key] === undefined) ? DEF[key] : j[key] !== false;
+    }
+    return ON[k];
+  }
+  var prevOnFlag = globalThis.ffecOnFlag;
+  globalThis.ffecOnFlag = function (k, v) { if (prevOnFlag) try { prevOnFlag(k, v); } catch (e) {} if (k in DEF) { on(k); ON[k] = v !== false; readAt = Date.now(); } };
+
+  flog('=== loaded ' + new Date().toISOString());
+  I.perform(function () {
+    T('perform: bridge built, on main');
+    var ACS = I.domain.assembly('Assembly-CSharp').image, CORE = I.domain.assembly('UnityEngine.CoreModule').image;
+
+    // ============ no-wallpaper-flash (ffec-no-wallpaper-flash.js, 10-05 / #1264 11-11): with ONE home wallpaper,
+    // StartLoopPlay still switches to "the next" movie (the same one) every ~9 s through HomeBackgroundSwitcher.SwitchMovie,
+    // which fades through black. Skip a switch to the movie already showing - only when the controller holds exactly one
+    // wallpaper (HomeBackgroundController.Setup: _movieModels.Count == 1); with several, every switch goes through.
+    (function () {
+      var log = logger('no-wallpaper-flash');
+      try {
+        var single = null, slogs = 0;
+        try {
+          var C = ACS.class('Command.OutGame.HomeBackground.HomeBackgroundController');
+          var setup = C.methods.find(function (m) { return m.name === 'Setup' && m.parameterCount === 4; }) || C.method('Setup');
+          HOOK.attach(setup.virtualAddress, {
+            onEnter: function (a) { this.self = a[0]; },
+            onLeave: function () {
+              try {
+                var l = new I.Object(this.self).field('_movieModels').value;
+                single = l.isNull() ? null : l.method('get_Count').invoke() === 1;
+              } catch (e) { single = null; if (slogs++ < 3) log('wallpaper count not read: ' + e); return; }
+              if (slogs++ < 6) log('home wallpapers: ' + (single === null ? 'none' : single ? 'one' : 'several'));
+            }
+          });
+        } catch (e) { log('no wallpaper count (same-movie switches all go through): ' + e); }
+        var K = ACS.class('Command.OutGame.Home.HomeBackgroundSwitcher'), last = null, logs = 0;
+        K.method('SwitchMovie', 3).implementation = function (path, sprite, cb) {
+          var p = path && !path.isNull() ? path.content : null;
+          if (on('homeloop') && single === true && p && p === last) { if (logs++ < 3) log('same movie again (' + p + ') - kept playing, no switch'); return; }
+          last = p;
+          return this.method('SwitchMovie', 3).invoke(path, sprite, cb);
+        };
+        log('ready (on=' + on('homeloop') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+
+    // ============ no-save-freeze (ffec-no-save-freeze.js, 10-03): MultiAreaBattleNewArrivalSaveUpdater.
+    // UpdateIsNewParameter walks every co-op battle and, for each cleared one, calls NewArrivalSaveParameter.RemoveIsNew(
+    // category, id, withSave: TRUE), which re-encrypts and writes the whole NEW-badge save file every time. PC patched that
+    // call site's x64 byte; here the same is done by hook: inside the loop RemoveIsNew gets withSave = false, and after the
+    // loop the file is written once, only if something changed (SaveIfDirty; RemoveIsNew sets _isDirty when it removes).
+    (function () {
+      var log = logger('no-save-freeze');
+      try {
+        var U = ACS.class('Command.Save.MultiAreaBattleNewArrivalSaveUpdater'), NP = ACS.class('Command.Save.NewArrivalSaveParameter');
+        var loop = U.method('UpdateIsNewParameter', 1), getOrCreate = NP.method('GetOrCreate', 0);
+        var remove = NP.methods.find(function (m) { return m.name === 'RemoveIsNew' && m.parameterCount === 3; });
+        var inLoop = {}, saves = 0, runs = 0, held = 0;
+        HOOK.attach(remove.virtualAddress, { onEnter: function (a) {     // x0 this, w1 category, x2 id, w3 withSave
+          if (inLoop[this.threadId] && (a[3].toUInt32() & 0xff)) { a[3] = ptr(0); held++; }
+        } });
+        HOOK.attach(loop.virtualAddress, {
+          onEnter: function () { this.go = on('fastsave'); if (this.go) { inLoop[this.threadId] = true; held = 0; } },
+          onLeave: function () {
+            if (!this.go) return;
+            delete inLoop[this.threadId];
+            try {
+              var p = getOrCreate.invoke(); if (p.isNull()) return;
+              var dirty = p.field('_isDirty').value;
+              if (dirty) { p.method('SaveIfDirty', 0).invoke(); saves++; }
+              if (runs++ < 5) log('loop done: ' + held + ' per-battle save(s) held back, ' + (dirty ? 'changed - saved once' : 'nothing changed - no save') + ' (' + saves + ' saves so far)');
+            } catch (e) { log('save after loop failed: ' + e); }
+          }
+        });
+        log('ready (on=' + on('fastsave') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+
+    // ============ victory-draws (ffec-victory-draws.js, 10-19): the Victory Draw list (BoxGachaModalPresenter, one
+    // InfiniteScroller) builds only the buttons on screen and reuses them while scrolling, but a tap is turned into a
+    // draw number by the button's place in its ToggleButtonGroup - so after a scroll a tap opened the wrong draw. When the
+    // list asks how many draws there are (its IInfiniteScroller.GetNumberOfCells, before it builds buttons), its scroller
+    // gets a 1,000,000 px look-ahead both ways and looping off: one button per draw, in draw order, never reused.
+    // (PC also required its own server via the hosts file; the change is harmless with any number of draws.)
+    (function () {
+      var log = logger('victory-draws');
+      try {
+        var BG = ACS.class('Command.OutGame.Event.BoxGachaModalPresenter');
+        var fn = BG.methods.find(function (m) { return /GetNumberOfCells$/.test(m.name); });
+        if (!fn) throw new Error('GetNumberOfCells not found');
+        var said = 0;
+        HOOK.attach(fn.virtualAddress, { onEnter: function (a) {
+          if (!on('drawlist') || a[1].isNull()) return;
+          try {
+            var sc = new I.Object(a[1]), lb = sc.field('_lookAheadBefore'), la = sc.field('_lookAheadAfter'), lp = sc.tryField('_loop');
+            if (said++ < 3) log('list opened: look-ahead was ' + lb.value + ' / ' + la.value + (lp ? ', loop ' + lp.value : ''));
+            lb.value = 1000000; la.value = 1000000; if (lp) lp.value = false;
+          } catch (e) { log('write failed: ' + e); }
+        } });
+        log('ready (on=' + on('drawlist') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+    // ============ steady-tabs (ffec-steady-tabs.js, 10-27, after Ed's): stage cards on the event screens flip between
+    // "Rewards" and "Battle Effects" every 5 s until a tab is tapped. The flip is a timer: StartModelUpdateTimerAsync waits
+    // _cellDisplayAutoChangeSec (5.0) then flips, which re-arms it; a tap cancels it. On entry that wait becomes 1e7 s, so
+    // the first wait never ends; leaving the screen cancels it as before. Off by default (as on PC).
+    // iOS: the presenter classes are named (dump.cs: the four EventAreaScreenPresenterBase<> subclasses + the story one)
+    // instead of scanning every class; the shared generic timer code is found through a subclass's parent. ARM64 returns
+    // the UniTask in x0/x1, so `this` is a[0] (PC checked the first two arguments; kept, it costs nothing).
+    (function () {
+      var log = logger('steady-tabs');
+      try {
+        var off = {}, addrs = {}, WAIT = 1e7, stopped = 0;
+        function note(c) { var f = c.tryField('_cellDisplayAutoChangeSec'); if (f) off[c.handle.toString()] = f.offset; }
+        ['EventAreaScreenBossPresenter', 'EventAreaScreenIdlingPresenter', 'EventAreaScreenStoryPresenter', 'EventAreaTrialScreenPresenter'].forEach(function (n) {
+          try {
+            var c = ACS.tryClass('Command.OutGame.Event.' + n) || ACS.tryClass(n); if (!c) { log('no class ' + n); return; }
+            var p = c.parent; note(c); note(p);
+            var m = p.tryMethod('StartModelUpdateTimerAsync', 1);
+            if (m && !m.virtualAddress.isNull()) addrs[m.virtualAddress.toString()] = p.name;
+          } catch (e) { log(n + ': ' + e); }
+        });
+        var story = ACS.class('Command.OutGame.Event.EventAreaStoryToCategoryScreenPresenter'); note(story);
+        var sm = story.method('StartModelUpdateTimerAsync', 1);
+        if (!sm.virtualAddress.isNull()) addrs[sm.virtualAddress.toString()] = story.name;
+        Object.keys(addrs).forEach(function (a) {
+          HOOK.attach(ptr(a), { onEnter: function (args) {
+            if (!on('steadytabs')) return;
+            for (var i = 0; i < 2; i++) {
+              try {
+                var o = args[i]; if (o.isNull()) continue;
+                var k = off[o.readPointer().toString()]; if (k === undefined) continue;
+                o.add(k).writeFloat(WAIT);
+                if (stopped++ < 5) log('card flipping stopped (' + addrs[a] + ')');
+                return;
+              } catch (e) {}
+            }
+          } });
+        });
+        log('ready (on=' + on('steadytabs') + '): ' + Object.keys(addrs).length + ' timer method(s), ' + Object.keys(off).length + ' presenter class(es)');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+
+    // ============ fast-guild-records (ffec-fast-guild-records.js, 10-03): Guild Records' Guild / Individual switch
+    // (GuildAchieveSingleContent.<SetEvent>b__5_0) froze ~340 ms: Unity calls LayoutRebuilder.MarkLayoutForRebuild for
+    // every image and text in the page, each walking up the hierarchy. While the switch runs, MarkLayoutForRebuild does
+    // nothing; right after, each page and every layout controller in them is marked once, so the layout still updates.
+    // iOS: PC wrote a `ret` byte into MarkLayoutForRebuild; here a do-nothing replacement is put in for the length of the
+    // switch only (and a safety timer takes it out if the switch never returns).
+    (function () {
+      var log = logger('fast-guild-records');
+      try {
+        var GA = ACS.class('Command.OutGame.Guild.GuildAchieveSingleContent'), sw = GA.method('<SetEvent>b__5_0', 1);
+        var LR = I.domain.assembly('UnityEngine.UI').image.class('UnityEngine.UI.LayoutRebuilder');
+        var MK = LR.method('MarkLayoutForRebuild', 1).virtualAddress, mark = new NativeFunction(MK, 'void', ['pointer', 'pointer']);
+        var ctlType = I.domain.assembly('UnityEngine.UI').image.class('UnityEngine.UI.ILayoutController').type.object;
+        var noop = new NativeCallback(function () {}, 'void', ['pointer', 'pointer']);
+        var gated = false, gatedAt = 0, fails = 0, logs = 0;
+        function gate(g) { if (g === gated) return; if (g) Interceptor.replace(MK, noop); else Interceptor.revert(MK); Interceptor.flush(); gated = g; gatedAt = Date.now(); }
+        setInterval(function () { if (gated && Date.now() - gatedAt > 250) { try { gate(false); log('safety: layout calls restored after a switch that never returned'); } catch (e) {} } }, 100);
+        HOOK.attach(sw.virtualAddress, {
+          onEnter: function (a) {
+            this.self = a[0]; this.go = false;
+            if (!on('guildtabs') || a[0].isNull()) return;
+            try { gate(true); this.go = true; this.t0 = Date.now(); } catch (e) { if (fails++ < 5) log('gate failed: ' + e); }
+          },
+          onLeave: function () {
+            if (!this.go) return;
+            try { gate(false); } catch (e) { log('restore failed: ' + e); }
+            var n = 0;
+            try {
+              var sc = new I.Object(this.self);
+              ['_guildAchieveGuildPage', '_guildAchieveIndividualPage'].forEach(function (f) {
+                var pg = sc.field(f).value; if (pg.isNull()) return;
+                mark(pg.method('get_transform').invoke().handle, NULL); n++;
+                var arr = pg.method('GetComponentsInChildren', 2).overload('System.Type', 'System.Boolean').invoke(ctlType, false);
+                for (var i = 0; i < arr.length; i++) { mark(arr.get(i).method('get_transform').invoke().handle, NULL); n++; }
+              });
+            } catch (e) { if (fails++ < 5) log('re-mark failed: ' + e); }
+            if (logs++ < 5) log('switch ' + (Date.now() - this.t0) + ' ms, ' + n + ' layout parts re-marked');
+          }
+        });
+        log('ready (on=' + on('guildtabs') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+    // ============ event-bonus-tabs (ffec-event-bonus-tabs.js, 10-23 / 10-28): 1) the Home Party button's list of every
+    // open event with bonus gear (EventWork.GetActiveEventsWithBonus) is emptied, so the Party screen stops showing ~37
+    // tabs; only its two Home lambdas' calls (by return address), so the Weapon list keeps its bonus markers. 2) A fight on
+    // one of Reunion's category cards (9902 Seasonal Quests, 9909 Crossovers...) reports the CARD as its event, which has
+    // no bonus gear: in PartySelectScreenPresenterBase`1.ExistsBattleEventBonus the fight's area is looked up in AREA_EVENT
+    // and _battleEventBaseId becomes the real event (the game then adds that one tab itself), back to the card right after
+    // SetEventBaseIds. PC: always on; here switch "bonustabs" (on). iOS: lambda ranges = bridge address + size (0x208, dump).
+    (function () {
+      var log = logger('event-bonus-tabs');
+      try {
+        T('bonustabs: EventWork');
+        var mth = I.domain.assembly('Command.Domain').image.class('Command.Work.EventWork').method('GetActiveEventsWithBonus', 1);
+        var ranges = [];
+        try {
+          T('bonustabs: HomeContentParty.<>c'); var hc = ACS.class('Command.OutGame.Home.HomeContentParty').nested('<>c'); T('bonustabs: lambdas');
+          ['<SetEvent>b__11_0', '<SetEvent>b__11_1'].forEach(function (n) { var va = hc.method(n, 1).virtualAddress; if (!va.isNull()) ranges.push([va, va.add(0x208)]); });
+        } catch (e) { log('Home Party lambdas not found (' + e + ')'); }
+        var homeOnly = ranges.length === 2, calls = 0;
+        log(homeOnly ? 'bonus list emptied for the Home Party button only (Weapon list keeps its markers)' : 'Home Party lambdas not found: every caller emptied');
+        T('bonustabs: attach GetActiveEventsWithBonus ' + mth.virtualAddress);
+        HOOK.attach(mth.virtualAddress, { onLeave: function (ret) {
+          if (!on('bonustabs')) return;
+          if (homeOnly) {
+            var ra = this.returnAddress.strip(), hit = false;
+            for (var i = 0; i < ranges.length; i++) if (ra.compare(ranges[i][0]) >= 0 && ra.compare(ranges[i][1]) < 0) hit = true;
+            if (!hit) return;
+          }
+          var n = -1; try { if (!ret.isNull()) n = ret.add(0x18).readS32(); } catch (e) {}
+          ret.replace(ptr(0));
+          if (calls++ < 10) log('event bonus list emptied (game had ' + (n < 0 ? 'none' : n) + ')');
+        } });
+        var AREA_EVENT = {"9902001":11004,"9902002":3053,"9902003":3052,"9902004":3050,"9902005":3048,"9902006":3042,"9902007":3041,"9902008":3040,"9902009":3039,"9902010":3038,"9902011":3035,"9902012":3029,"9902013":3028,"9902014":3027,"9902016":3025,"9902017":3020,"9902018":3018,"9902019":3016,"9902020":3015,"9902021":3012,"9902022":3011,"9902023":3004,"9904010":3009,"9904012":3006,"9904013":3004,"9904014":3003,"9909001":11003,"9909002":11002,"9909003":11001,"9909004":3047,"9909005":3037,"9909006":3036,"9909007":3031,"9909008":3030,"9909009":3017,"9909010":3013,"9909011":3003,"9910007":3026,"9910014":3008};
+        var seen = 0, pending = null;
+        function restore(p, id, why) { try { new I.Object(p).field('_battleEventBaseId').value = int64(id); if (seen < 40) log('event id back to card ' + id + ' (' + why + ')'); } catch (e) { log('restore failed: ' + e); } }
+        function fld(o, names) { for (var i = 0; i < names.length; i++) { var f = o.class.tryField(names[i]); if (f) return o.field(names[i]).value; } return null; }
+        function call(o, names) { for (var i = 0; i < names.length; i++) { var m = o.class.tryMethod(names[i]); if (m) return m.bind(o).invoke(); } throw new Error('no ' + names[0] + ' on ' + o.class.name); }
+        T('bonustabs: ExistsBattleEventBonus');
+        var ebb = ACS.class('Command.OutGame.Party.PartySelectScreenPresenter').parent.method('ExistsBattleEventBonus', 0);
+        T('bonustabs: attach ' + ebb.virtualAddress);
+        HOOK.attach(ebb.virtualAddress, {
+          onEnter: function (a) {
+            this.p = a[0]; this.after = 0;
+            if (a[0].isNull() || !on('bonustabs')) return;
+            try {
+              var o = new I.Object(a[0]), id = Number(o.field('_battleEventBaseId').value);
+              this.before = id;
+              if (id < 9901 || id > 9999) return;
+              var prm = fld(o, ['<ScreenSetupParameter>k__BackingField', '_ScreenSetupParameter_k__BackingField']);
+              if (prm === null || prm.isNull()) { if (seen < 20) log('card ' + id + ': no screen parameter yet'); return; }
+              var info = fld(prm, ['<EventSoloBattleInfo>k__BackingField', '_EventSoloBattleInfo_k__BackingField']);
+              if (info === null || info.isNull()) { if (seen < 20) log('card ' + id + ': ' + prm.class.name + ' has no event fight'); return; }
+              var area = Number(call(info, ['get_EventSoloAreaId', 'Command.Work.IEventSoloBattleInfo.get_EventSoloAreaId']));
+              var ev = AREA_EVENT[String(area)];
+              this.area = area;
+              if (!ev) return;
+              o.field('_battleEventBaseId').value = int64(ev);
+              this.after = ev;
+            } catch (e) { if (seen < 20) log('card lookup failed: ' + e); }
+          },
+          onLeave: function (r) {
+            if (this.after) { if (r.toInt32() & 1) pending = { p: this.p, id: this.before }; else restore(this.p, this.before, 'no bonus'); }
+            if (seen++ >= 20 || this.p.isNull() || this.before === undefined) return;
+            log('party screen: event ' + this.before + (this.area ? ' (card area ' + this.area + ')' : '') + (this.after ? ' -> real event ' + this.after : '') + ' -> own-event bonus ' + (r.toInt32() & 1 ? 'yes' : 'no'));
+          }
+        });
+        T('bonustabs: SetEventBaseIds');
+        HOOK.attach(ACS.class('Command.OutGame.Party.PartySelect').method('SetEventBaseIds', 2).virtualAddress, {
+          onLeave: function () { if (pending) { var q = pending; pending = null; restore(q.p, q.id, 'tab added'); } }
+        });
+        log('ready (on=' + on('bonustabs') + '): ' + Object.keys(AREA_EVENT).length + ' card areas mapped');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+
+    // ============ keep-ally-limit (ffec-keep-ally-limit.js, 10-14): an ally skill's "Limit gauge +N% [All Allies]"
+    // (SpecialGaugeChangeCommandEntity.OnStart) puts the gain in the receiver's RESERVE (SpecialSkillModel.
+    // AddReserveChargeRate), which the receiver's own action can throw away (ignored action / hit on an already-dead wave):
+    // Tifa mid-swing lost Cloud's +100% while idle Aerith kept it. Fix: that call goes straight into the gauge
+    // (AddChargeRate, same arguments). PC rewrote the x64 call; here AddReserveChargeRate is replaced and, only while an
+    // OnStart runs on this thread, hands the rate to AddChargeRate. (11-25: the float overload - there is also
+    // AddReserveChargeRate(Permil), which .method(name, 1) picked first.) Switch "lbkeep" (PC: on with our server).
+    (function () {
+      var log = logger('keep-ally-limit');
+      try {
+        T('lbkeep: SpecialSkillModel');
+        var SSM = ACS.class('Command.Battle.SpecialSkillModel');
+        var RES = SSM.method('AddReserveChargeRate', 1).overload('System.Single').virtualAddress, CHG = SSM.method('AddChargeRate', 1).overload('System.Single').virtualAddress;
+        var onStart = ACS.class('Command.Battle.SpecialGaugeChangeCommandEntity').method('OnStart', 0).virtualAddress;
+        var reserve = new NativeFunction(RES, 'void', ['pointer', 'float', 'pointer']), charge = new NativeFunction(CHG, 'void', ['pointer', 'float', 'pointer']);
+        T('lbkeep: attach OnStart ' + onStart);
+        var inStart = {}, n = 0;
+        HOOK.attach(onStart, { onEnter: function () { inStart[this.threadId] = (inStart[this.threadId] || 0) + 1; },
+                               onLeave: function () { if (--inStart[this.threadId] <= 0) delete inStart[this.threadId]; } });
+        var repl = new NativeCallback(function (self, rate, mi) {
+          if (inStart[Process.getCurrentThreadId()] && on('lbkeep')) {
+            charge(self, rate, NULL);
+            if (n++ < 8) log('ally Limit gain ' + (rate * 100).toFixed(0) + '% straight into the gauge');
+            return;
+          }
+          reserve(self, rate, mi);
+        }, 'void', ['pointer', 'float', 'pointer']);
+        globalThis.__ffecLbkeepKeep = repl;
+        T('lbkeep: replace ' + RES);
+        HOOK.replace(RES, repl);
+        log('ready (on=' + on('lbkeep') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+    // ============ exchange-9999 (ffec-exchange-9999.js, 10-03..10-06): the exchange quantity picker goes to 9,999
+    // instead of 999. PC patched the 999s and digitsCount 3 inside the presenter; on iOS the presenter passes min(stock,
+    // 999) to ShopCheckExchangeModalView.SetupNumericStepper(isActive, setEvent, maxCount, selected, min) (x3 = maxCount),
+    // which calls NumericStepper.Setup with digitsCount 3 on the stack ([sp+4] at entry, disassembly of 0x1b15a14).
+    // A maxCount of exactly 999 becomes 9999 and, during that call only, digitsCount 3 becomes 4. (Differs from PC only
+    // for a limited listing with 999+ left, which shows 9999 - none known.) Switch "exchangemax" (PC: on with our server).
+    (function () {
+      var log = logger('exchange-9999');
+      try {
+        T('exchangemax: classes');
+        var view = ACS.class('Command.OutGame.Shop.ShopCheckExchangeModalView').method('SetupNumericStepper', 5).virtualAddress;
+        var step = ACS.class('Command.UI.NumericStepper').method('Setup', 9).virtualAddress;
+        var inView = {}, n = 0;
+        HOOK.attach(view, {
+          onEnter: function (a) {
+            this.on = false;
+            if (!on('exchangemax') || a[3].toInt32() !== 999) return;
+            a[3] = ptr(9999); this.on = true; inView[this.threadId] = true;
+            if (n++ < 10) log('exchange picker max 999 -> 9999');
+          },
+          onLeave: function () { if (this.on) delete inView[this.threadId]; }
+        });
+        T('exchangemax: attach ' + view + ' / ' + step);
+        HOOK.attach(step, { onEnter: function () {
+          if (!inView[this.threadId]) return;
+          var d = this.context.sp.add(8);   // Android: 8-byte stack slots (iOS: +4)
+          if (d.readS32() === 3) d.writeS32(4); else if (n < 12) log('digitsCount was ' + d.readS32() + ', left alone');
+        } });
+        log('ready (on=' + on('exchangemax') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+    // ============ skip-card-intros (ffec-skip-card-intros.js, 10-13): Reunion's cards 9890..9999 (Event Stories,
+    // Escalation, ...) are marked as already opened, so their first open plays no intro movie / Event Info sheet. Once per
+    // game start, on OutGameSaveParameter.GetOrCreate's first answer: AddFirstOpenedEventBaseId for each id, then
+    // SaveIfDirty. Switch "eventseen" (off by default: on PC it is an owner-only card mod, ff7ec-connect.ps1 Add-CardKeys).
+    (function () {
+      var log = logger('skip-card-intros');
+      try {
+        var osp = ACS.class('Command.Save.OutGameSaveParameter'), done = false;
+        T('eventseen: attach GetOrCreate');
+        HOOK.attach(osp.method('GetOrCreate', 0).virtualAddress, { onLeave: function (r) {
+          if (done || r.isNull()) return;
+          done = true;
+          if (!on('eventseen')) { log('off'); return; }
+          try {
+            var o = new I.Object(r), add = o.method('AddFirstOpenedEventBaseId', 1), n = 0;
+            for (var id = 9890; id <= 9999; id++) if (add.invoke(int64(id))) n++;
+            if (n) o.method('SaveIfDirty', 0).invoke();
+            log(n + ' Reunion cards (9890..9999) newly marked as opened');
+          } catch (e) { log('seed failed: ' + e); }
+        } });
+        log('ready (on=' + on('eventseen') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+
+    // ============ mako-gem-header (ffec-mako-gem-header.js, 10-30): Mako Gem Exchange's header shows the open tab's own
+    // gems. While ShopMultipleContent.RefreshCurrentShop runs on a tab in TABS (_shopId +0x78, same on iOS), its
+    // display-item predicate <>c.<RefreshCurrentShop>b__13_0 answers: the Universal gem and the tab's own gems, nothing
+    // else (Ultimate Weapons / Gem Swap: the Universal only). Switch "makoheader" (on).
+    (function () {
+      var log = logger('mako-gem-header');
+      try {
+        var UNIVERSAL = 1000013;
+        var TABS = {"235001":[1001047,1001054],"235002":[1002036,1002044],"235003":[1003040,1003051],"235004":[1004036,1004044],
+          "235005":[1005041,1005045],"235006":[1006032,1006043],"235007":[1007032,1007037],"235008":[1008025,1008029],"235009":[1009025],
+          "235020":[1020028,1020041],"235049":[1049027,1049042],"235050":[1050027],"235051":[1051029],"235052":[1052032,1052036],
+          "235056":[1056025],"235060":[1060008],"235101":[1000001],"235103":[1000003],"235104":[1000004],"235105":[1000005],
+          "235106":[1000006],"235107":[1000007],"235108":[1000008],"235110":[1000009],"235113":[1000010],"235116":[1000011],"235121":[1000012],
+          "235124":[],"235125":[]};
+        T('makoheader: classes');
+        var smc = ACS.class('Command.OutGame.Shop.ShopMultipleContent');
+        var refresh = smc.method('RefreshCurrentShop', 3).virtualAddress, pred = smc.nested('<>c').method('<RefreshCurrentShop>b__13_0', 1).virtualAddress;
+        var cur = [], fails = 0, n = 0;
+        T('makoheader: attach ' + refresh + ' / ' + pred);
+        HOOK.attach(refresh, { onEnter: function (a) { cur.push(a[0]); }, onLeave: function () { cur.pop(); } });
+        HOOK.attach(pred, {
+          onEnter: function (a) { this.x = a[1]; },
+          onLeave: function (r) {
+            if (!cur.length || !on('makoheader')) return;
+            try {
+              var tab = cur[cur.length - 1].add(0x78).readS64().toString(), own = TABS[tab];
+              if (!own || this.x.isNull()) return;
+              var id = Number(new I.Object(this.x).method('get_ItemId', 0).invoke().toString());
+              var show = id === UNIVERSAL || own.indexOf(id) >= 0;
+              r.replace(ptr(show ? 1 : 0));
+              if (show && n++ < 10) log('tab ' + tab + ': header shows ' + id);
+            } catch (e) { if (fails++ < 5) log('predicate: ' + e); }
+          }
+        });
+        log('ready (on=' + on('makoheader') + ', ' + Object.keys(TABS).length + ' tabs)');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+
+    // ============ synthesis-pages (ffec-synthesis-pages.js v6, 10-30 / 11-04): two Synthesis card bugs. 1) After
+    // SynthesisCellPresenter.UpdateData a running / finished card (type 2/3) replays its orb (PlaySynthesisAnimation(true)),
+    // which UpdateData always cancels. 2) Page 2 (slots 6-10, our --craft-max 10) after Claim All + Synthesize All: a card
+    // whose model says Empty while its slot store is running gets Synthesis / Acceptance before it draws (no "--" card).
+    // Field reads/writes only before; one game call after. PC: no switch; here "synthpages" (on).
+    (function () {
+      var log = logger('synthesis-pages');
+      try {
+        var EMPTY = 1, SYNTHESIS = 2, ACCEPTANCE = 3, replays = 0, fixes = 0;
+        function rpValue(rp) { return rp.handle.add(rp.field('value').offset); }
+        T('synthpages: classes');
+        var cell = ACS.class('Command.OutGame.Synthesis.SynthesisCellPresenter');
+        HOOK.attach(cell.method('UpdateData', 3).virtualAddress, {
+          onEnter: function (a) {
+            this.c = a[0];
+            if (!on('synthpages')) { this.c = NULL; return; }
+            try {
+              if (a[1].isNull()) return;
+              var m = new I.Object(a[1]);
+              var vt = m.field('<SynthesisViewType>k__BackingField').value;
+              if (!vt || vt.isNull()) return;
+              var at = rpValue(vt);
+              if (at.readS32() !== EMPTY) return;
+              var ip = m.field('<SynthesisInfo>k__BackingField').value;
+              if (!ip || ip.isNull()) return;
+              var infoPtr = ip.handle.add(ip.field('value').offset).readPointer();
+              if (infoPtr.isNull()) return;
+              var info = new I.Object(infoPtr);
+              var fe = info.class.tryField('<IsEmpty>k__BackingField'), fc = info.class.tryField('<CraftType>k__BackingField');
+              var fd = info.class.tryField('<CalcCompleteDateTime>k__BackingField'), fr = info.class.tryField('<MateriaRecipeInfo>k__BackingField');
+              if (!fe || !fc || !fd) return;
+              if (info.handle.add(fe.offset).readU8() !== 0) return;
+              var craft = info.handle.add(fc.offset).readS32();
+              if (craft !== 1 && craft !== 2) return;
+              if (!fr || info.handle.add(fr.offset).readPointer().isNull()) return;
+              var done = info.handle.add(fd.offset).readS64().toNumber() < Date.now();
+              at.writeS32(done ? ACCEPTANCE : SYNTHESIS);
+              var ic = m.field('<IsComplete>k__BackingField').value;
+              if (ic && !ic.isNull()) rpValue(ic).writeU8(done ? 1 : 0);
+              if (fixes++ < 30) log('slot ' + m.field('<CraftIndex>k__BackingField').value + ': stale Empty model -> ' + (done ? 'Acceptance' : 'Synthesis') + ' before drawing');
+            } catch (e) { log('! before update: ' + e); }
+          },
+          onLeave: function () {
+            try {
+              if (this.c.isNull()) return;
+              var c = new I.Object(this.c), m = c.field('_cellModel').value;
+              if (!m || m.isNull()) return;
+              var t = rpValue(m.field('<SynthesisViewType>k__BackingField').value).readS32();
+              if (t !== SYNTHESIS && t !== ACCEPTANCE) return;
+              c.method('PlaySynthesisAnimation', 1).invoke(true);
+              if (replays++ < 20) log('slot ' + m.field('<CraftIndex>k__BackingField').value + ' type ' + t + ': animation replayed after update');
+            } catch (e) { log('! after update: ' + e); }
+          }
+        });
+        log('ready (on=' + on('synthpages') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+    // ============ close-tutorials (ffec-close-tutorials.js, 10-04): the game's picture tutorials (ImageTutorialModalPresenter,
+    // e.g. "Force Gauge: Eclipse") close by themselves; Help opened with a "?" button (_isHelp) is left alone. PC pressed
+    // OK/Next through the Steam Enter-key path, which iOS doesn't have. Here: the window's own OK handler
+    // <SetEvent>b__27_0 (disassembly: _enterSubject.OnNext(1), what OK does on any page) is called on the main thread
+    // 400 ms after ModalWillOpen, then every 250 ms until IsClosed (30 tries). Switch "tutorialskip" (PC default: off).
+    (function () {
+      var log = logger('close-tutorials');
+      try {
+        var P = ACS.class('Command.OutGame.ImageTutorialModalPresenter');
+        var okFn = new NativeFunction(P.method('<SetEvent>b__27_0', 1).virtualAddress, 'void', ['pointer', 'pointer', 'pointer']);
+        var isClosed = P.method('get_IsClosed', 0), helpOff = P.field('_isHelp').offset, closed = 0, fails = 0;
+        function step(h, n, presses) {
+          setTimeout(function () {
+            I.perform(function () {
+              try {
+                var o = new I.Object(h);
+                if (isClosed.bind(o).invoke()) { if (closed++ < 5) log('tutorial closed by itself (' + presses + ' OK press' + (presses === 1 ? '' : 'es') + ')'); return; }
+                if (n >= 30) { log('still open after 30 tries - left to the player'); return; }
+                okFn(h, NULL, NULL);
+                step(h, n + 1, presses + 1);
+              } catch (e) { if (fails++ < 8) log('press failed: ' + e); }
+            });
+          }, n === 0 ? 400 : 250);
+        }
+        T('tutorialskip: attach ModalWillOpen');
+        HOOK.attach(P.method('ModalWillOpen', 0).virtualAddress, {
+          onEnter: function (a) { this.self = a[0]; },
+          onLeave: function () {
+            if (this.self.isNull() || !on('tutorialskip')) return;
+            try {
+              if (this.self.readPointer().equals(P.handle) === false) return;
+              if (this.self.add(helpOff).readU8()) return;
+              step(this.self, 0, 0);
+            } catch (e) { if (fails++ < 8) log('open hook failed: ' + e); }
+          }
+        });
+        log('ready (on=' + on('tutorialskip') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+    // ============ text-shadows (ffec-text-shadows.js, 10-03): a soft black drop shadow (TextMeshPro underlay on each
+    // text's own fontMaterial) under text on busy art - Exchange tiles (ShopGroupClusterPanel.CreateAndSetShopGroupButtonAsync,
+    // ARM64 badgeButton = a[2]), the shop window (ShopModalPresenter ModalDidOpen / ChangeContent / SetEvent /
+    // SetupSingleContentOnce, lighter shadow; Square's outlined / glowing text tightened instead) and product cards
+    // (ShopProductCellBase.ApplyModel) - and the Menu window (GlobalMenuModalPresenter.ModalWillOpen: every label, a UGUI
+    // Shadow on the icons). Menu clean-up: the Season Pass button (GlobalMenuButtonType 18) and Refund (by label; not on
+    // iOS) are hidden. Not ported: PC's TextMeshProTextStyle.ApplyTextStyle hook (fires for every styled text in the
+    // game; it only re-tightens shop product titles). Unity methods are picked by parameter types (.overload): their names
+    // are overloaded (GetComponent(Type) / (string), SetFloat(string,..) / (int,..)...). Switches "exshadow" (shadows) and
+    // "menuclean" (Season Pass hidden), both on (PC: one switch, on, no menu entry).
+    (function () {
+      var log = logger('text-shadows');
+      try {
+        var SH = { _UnderlayOffsetX: 1.0, _UnderlayOffsetY: -1.0, _UnderlayDilate: 0.55, _UnderlaySoftness: 0.35 }, SHADOW_ALPHA = 1.0;
+        var SH_LIGHT = { _UnderlayOffsetX: 0.6, _UnderlayOffsetY: -0.6, _UnderlayDilate: 0.3, _UnderlaySoftness: 0.4 }, LIGHT_ALPHA = 0.85;
+        var CRISP = { _UnderlaySoftness: 0.12, _UnderlayDilate: 0.25, _GlowOuter: 0.35, _GlowPower: 0.5 }, CRISP_OFF = 0.5, CRISP_ALPHA = 0.55, CRISP_SHARP = 0.3;
+        var HIDE_MENU = { 18: 'Season Pass' }, HIDE_LABELS = ['Season Pass', 'Refund'];
+        T('exshadow: types');
+        var tmpType = I.domain.assembly('Unity.TextMeshPro').image.class('TMPro.TextMeshProUGUI').type.object;
+        var Color = CORE.class('UnityEngine.Color'), Vector2 = CORE.class('UnityEngine.Vector2');
+        var imgType = null, shadowType = null, tintType = null;
+        function uiTypes() { if (imgType) return; var ui = I.domain.assembly('UnityEngine.UI').image; imgType = ui.class('UnityEngine.UI.Image').type.object; shadowType = ui.class('UnityEngine.UI.Shadow').type.object; }
+        var MC = {}, sCache = {}, cCache = {}, mine = {}, nMine = 0, fails = 0, logged = {}, shopLogs = 0, skipped = 0, crisped = 0;
+        function once(k, s) { if (!logged[k]) { logged[k] = 1; log(s); } }
+        // method by name + parameter types ("System.String,UnityEngine.Color") or argc, cached per class
+        function look(o, name, sig) {
+          var k = o.class.handle + '|' + name + '|' + sig, m = MC[k];
+          if (m === undefined) {
+            if (typeof sig === 'number') m = o.class.method(name, sig);
+            else { var ts = sig.split(','); m = o.class.method(name, ts.length); m = m.overload.apply(m, ts); }
+            MC[k] = m;
+          }
+          return m;
+        }
+        function inv(o, name, sig) { var m = look(o, name, sig).bind(o); return m.invoke.apply(m, Array.prototype.slice.call(arguments, 3)); }
+        function str(x) { try { return x === null || x.isNull() ? '' : String(x.content || ''); } catch (e) { return ''; } }
+        function kwOn(mt, k) { try { return !!inv(mt, 'IsKeywordEnabled', 'System.String', I.string(k)); } catch (e) { return false; } }
+        function fget(mt, k) { try { return inv(mt, 'GetFloat', 'System.String', I.string(k)); } catch (e) { return null; } }
+        function fset(mt, k, x) { inv(mt, 'SetFloat', 'System.String,System.Single', I.string(k), x); }
+        function cset(mt, k, c) { inv(mt, 'SetColor', 'System.String,UnityEngine.Color', I.string(k), c); }
+        function remember(txt, mat) { if (++nMine > 20000) { mine = {}; nMine = 0; } mine[txt.handle] = mat.handle.toString(); }
+        function styled(sm, light) {
+          var key = sm.handle + '|' + light, r = sCache[key];
+          if (r !== undefined) return r;
+          r = false;
+          try {
+            var kw = ['OUTLINE_ON'].concat(light ? ['UNDERLAY_ON', 'UNDERLAY_INNER', 'GLOW_ON'] : []);
+            for (var i = 0; i < kw.length && !r; i++) if (kwOn(sm, kw[i])) r = true;
+            if (!r) { var ow = fget(sm, '_OutlineWidth'); r = ow !== null && ow > 0.05; }
+          } catch (e) { r = false; }
+          return sCache[key] = r;
+        }
+        function crispPlan(sm) {
+          var key = sm.handle.toString(), p = cCache[key];
+          if (p !== undefined) return p;
+          var u = kwOn(sm, 'UNDERLAY_ON') || kwOn(sm, 'UNDERLAY_INNER'), g = kwOn(sm, 'GLOW_ON');
+          var v = { us: fget(sm, '_UnderlaySoftness'), ud: fget(sm, '_UnderlayDilate'), go: fget(sm, '_GlowOuter'), gp: fget(sm, '_GlowPower') };
+          p = null;
+          if (u || g) {
+            p = { f: [], c: null };
+            if (u) {
+              if (v.us !== null) p.f.push(['_UnderlaySoftness', Math.min(v.us, CRISP._UnderlaySoftness)]);
+              if (v.ud !== null) p.f.push(['_UnderlayDilate', Math.min(v.ud, CRISP._UnderlayDilate)]);
+              var ox = fget(sm, '_UnderlayOffsetX'), oy = fget(sm, '_UnderlayOffsetY');
+              if (ox !== null) p.f.push(['_UnderlayOffsetX', ox * CRISP_OFF]); if (oy !== null) p.f.push(['_UnderlayOffsetY', oy * CRISP_OFF]);
+              try { var c = inv(sm, 'GetColor', 'System.String', I.string('_UnderlayColor')); c.field('a').value = Math.min(c.field('a').value, CRISP_ALPHA); p.c = c; }
+              catch (e) { if (fails++ < 8) log('crispen color: ' + e); }
+              var sp = fget(sm, '_Sharpness'); if (sp !== null) p.f.push(['_Sharpness', Math.max(sp, CRISP_SHARP)]);
+            }
+            if (g) { if (v.go !== null) p.f.push(['_GlowOuter', v.go * CRISP._GlowOuter]); if (v.gp !== null) p.f.push(['_GlowPower', v.gp * CRISP._GlowPower]); }
+          }
+          return cCache[key] = p;
+        }
+        function crispen(txt, sm) {
+          if (mine[txt.handle] === sm.handle.toString()) return;
+          var p = crispPlan(sm); if (!p) return;
+          var mat = inv(txt, 'get_fontMaterial', 0);
+          for (var i = 0; i < p.f.length; i++) fset(mat, p.f[i][0], p.f[i][1]);
+          if (p.c) { try { cset(mat, '_UnderlayColor', p.c); } catch (e) { if (fails++ < 8) log('crispen color: ' + e); } }
+          remember(txt, mat); crisped++;
+        }
+        var black = {};
+        function blackA(A) { if (!black[A]) { var c = Color.method('get_black', 0).invoke(); c.field('a').value = A; black[A] = c; } return black[A]; }
+        function shadeText(txt, light) {
+          var sm = inv(txt, 'get_fontSharedMaterial', 0);
+          if (sm === null || sm.isNull()) return;
+          if (mine[txt.handle] === sm.handle.toString()) return;
+          if (styled(sm, light)) { skipped++; if (light) { try { crispen(txt, sm); } catch (e) { if (fails++ < 8) log('crispen: ' + e); } } return; }
+          var P = light ? SH_LIGHT : SH, A = light ? LIGHT_ALPHA : SHADOW_ALPHA;
+          var mat = inv(txt, 'get_fontMaterial', 0);
+          inv(mat, 'EnableKeyword', 'System.String', I.string('UNDERLAY_ON'));
+          cset(mat, '_UnderlayColor', blackA(A));
+          Object.keys(P).forEach(function (k) { fset(mat, k, P[k]); });
+          remember(txt, mat);
+        }
+        function texts(comp) { return inv(comp, 'GetComponentsInChildren', 'System.Type,System.Boolean', tmpType, true); }
+        function shadeUnder(comp, what, light) {
+          var arr = texts(comp), n = 0;
+          for (var i = 0; i < arr.length; i++) { try { shadeText(arr.get(i), light); n++; } catch (e) { if (fails++ < 8) log(what + ' text: ' + e); } }
+          return n;
+        }
+        function label(comp) { try { return str(inv(inv(comp, 'GetComponentInChildren', 'System.Type,System.Boolean', tmpType, true), 'get_text', 0)); } catch (e) { return ''; } }
+        function iconShadows(btn) {
+          uiTypes();
+          var imgs = inv(btn, 'GetComponentsInChildren', 'System.Type,System.Boolean', imgType, true), names = [];
+          for (var i = 0; i < imgs.length; i++) {
+            var go = inv(imgs.get(i), 'get_gameObject', 0), nm = str(inv(go, 'get_name', 0));
+            names.push(nm);
+            if (!/icon/i.test(nm)) continue;
+            if (!inv(go, 'GetComponent', 'System.Type', shadowType).isNull()) continue;
+            var sh = inv(go, 'AddComponent', 'System.Type', shadowType);
+            inv(sh, 'set_effectColor', 1, blackA(1.0));
+            var v = Vector2.method('get_one', 0).invoke(); v.field('x').value = 5; v.field('y').value = -5;
+            inv(sh, 'set_effectDistance', 1, v);
+          }
+          return names;
+        }
+        function hide(comp) { inv(inv(comp, 'get_gameObject', 0), 'SetActive', 1, false); }
+        T('exshadow: hooks');
+        HOOK.attach(ACS.class('Command.UI.ShopGroupClusterPanel').method('CreateAndSetShopGroupButtonAsync', 3).virtualAddress, {
+          onEnter: function (a) { this.btn = a[2]; },
+          onLeave: function () {
+            if (!on('exshadow') || this.btn.isNull()) return;
+            try {
+              var btn = new I.Object(this.btn);
+              if (btn.class.name !== 'ShopTopButton') { if (fails++ < 5) log('arg is ' + btn.class.name + ', not ShopTopButton'); return; }
+              var n = shadeUnder(btn, 'tile', false); once('tile', 'exchange tiles shadowed (' + n + ' texts on the first)');
+            } catch (e) { if (fails++ < 8) log('tile failed: ' + e); }
+          }
+        });
+        HOOK.attach(ACS.class('Command.OutGame.Shop.ShopProductCellBase').method('ApplyModel', 1).virtualAddress, {
+          onEnter: function (a) { this.self = a[0]; },
+          onLeave: function () {
+            if (!on('exshadow') || this.self.isNull()) return;
+            try { var n = shadeUnder(new I.Object(this.self), 'product cell', true); once('cell', 'product cells: ' + n + ' texts on the first, ' + crisped + ' tightened so far'); }
+            catch (e) { if (fails++ < 8) log('product cell failed: ' + e); }
+          }
+        });
+        var SMP = ACS.class('Command.OutGame.Shop.ShopModalPresenter');
+        function shopHook(what) { return {
+          onEnter: function (a) { this.self = a[0]; },
+          onLeave: function () {
+            if (!on('exshadow')) return;
+            try { var n = shadeUnder(new I.Object(this.self), what, true); if (shopLogs++ < 12) log(what + ': ' + n + ' texts seen, ' + skipped + ' already-outlined skipped (' + crisped + ' tightened) so far'); }
+            catch (e) { if (fails++ < 8) log(what + ' failed: ' + e); }
+          } }; }
+        HOOK.attach(SMP.method('ModalDidOpen', 0).virtualAddress, shopHook('shop window'));
+        HOOK.attach(SMP.method('ChangeContent', 1).virtualAddress, shopHook('shop tab change'));
+        HOOK.attach(SMP.method('SetEvent', 0).virtualAddress, shopHook('shop SetEvent'));
+        HOOK.attach(SMP.method('SetupSingleContentOnce', 2).virtualAddress, shopHook('shop content setup'));
+        HOOK.attach(ACS.class('Command.OutGame.GlobalMenuModalPresenter').method('ModalWillOpen', 0).virtualAddress, {
+          onEnter: function (a) { this.self = a[0]; },
+          onLeave: function () {
+            var sh = on('exshadow'), clean = on('menuclean');
+            if (!sh && !clean) return;
+            try {
+              var view = new I.Object(this.self).field('_view').value;
+              var infos = view.field('_buttonInfos').value, hidden = [], seen = [];
+              for (var i = 0; i < infos.length; i++) {
+                var info = infos.get(i); if (!info || info.isNull()) continue;
+                var btn = info.field('button').value; if (!btn || btn.isNull()) continue;
+                if (!tintType) tintType = btn.class.type.object;
+                var ty = Number(info.field('globalMenuButtonType').value), lb = label(btn);
+                seen.push(ty + ':' + lb);
+                if (clean && (HIDE_MENU[ty] || HIDE_LABELS.indexOf(lb.trim()) >= 0)) { hide(btn); hidden.push(lb || ty); continue; }
+                if (sh) try { var names = iconShadows(btn); once('icons', 'first menu button images: ' + names.join(', ')); } catch (e) { if (fails++ < 8) log('icons: ' + e); }
+              }
+              if (clean && hidden.length < HIDE_LABELS.length && tintType) {
+                var arr = texts(view);
+                for (var j = 0; j < arr.length; j++) {
+                  var t = arr.get(j), s = str(inv(t, 'get_text', 0)).trim();
+                  if (HIDE_LABELS.indexOf(s) < 0 || hidden.indexOf(s) >= 0) continue;
+                  var b = inv(t, 'GetComponentInParent', 'System.Type', tintType);
+                  if (!b.isNull()) { hide(b); hidden.push(s + ' (by text)'); }
+                }
+              }
+              var n = sh ? shadeUnder(view, 'menu', false) : 0;
+              once('menu', 'menu: ' + n + ' texts shadowed, hidden ' + JSON.stringify(hidden) + ', buttons ' + seen.join(' | '));
+            } catch (e) { if (fails++ < 8) log('menu failed: ' + e); }
+          }
+        });
+        log('ready (shadows on=' + on('exshadow') + ', menu clean-up on=' + on('menuclean') + ')');
+      } catch (e) { log('NOT installed: ' + e); }
+    })();
+  });
+})();
