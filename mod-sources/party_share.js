@@ -18,7 +18,7 @@
 // ON unless "partyshare": false in ffec-features.json (Mods tab: Menus > Party Copy / Paste). Logged as [party-share].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log", LAST = GD + "/ffec-party-share.json";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt", LAST = GD + "/ffec-party-share.json";
   function isOn() { try { return JSON.parse(File.readAllText(FF).replace(/^\uFEFF/, "")).partyshare !== false; } catch (e) { return true; } }
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [party-share] " + s + "\n"); f.close(); } catch (e) {} }
   var CODE_IN_ANSWER = /Code:\s*([0-9A-Za-z]{4,16})/;

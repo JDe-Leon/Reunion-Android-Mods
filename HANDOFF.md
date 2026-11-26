@@ -62,8 +62,10 @@ Nothing else in the game changes: manifest, other dex files and all native libra
    `/storage/emulated/0/Android/data/<game>/files/ffec/ffec-mods.js` exists, that copy wins instead (handy for
    testing a new script with adb, no re-patch).
 3. **Switches and log:** the Mods tab saves to `.../Android/data/<game>/files/ffec/ffec-features.json` (the same keys
-   as Reunion's PC `features.json` where a mod exists on both). Every mod logs to `ffec-gadget.log` in the same
-   folder, which is the first thing to ask a player for when something goes wrong. The script creates that folder
+   as Reunion's PC `features.json` where a mod exists on both). Every mod logs to ONE file, `Reunion-log.txt`, in the same
+   folder (11-26, `mod-sources/one_log.js`: per launch a header with phone, script, settings, and the previous launch's
+   run time, crash dump and logcat errors; copied to `Download/Reunion-log.txt` where players can reach it). That copy is
+   the first thing to ask a player for when something goes wrong. The script creates that folder
    on start (a fresh install doesn't have it).
 
 The script is about 490 KB: frida-il2cpp-bridge (cut from Reunion's PC `ffec-core.js`) plus the mods. It works by

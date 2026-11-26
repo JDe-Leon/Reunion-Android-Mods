@@ -11,7 +11,7 @@
   // Android (11-03): the phone's ffec folder; the Mods tab's "Buff/Debuff Timers" switch (a key that isn't there means
   // on, as for every switch there). Display only, so it follows the switch at once - no return to the title screen.
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function ilog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [buff-timers] " + s + "\n"); f.close(); } catch (e) {} }
   var on = false, readAt = 0;
   function enabled() {

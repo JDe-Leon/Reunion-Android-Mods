@@ -1,7 +1,7 @@
 // ---- port:gc_skip.js (port_ios.py from ff7ec-ios-build/diag/ffec-gcskip-logic.js @eae503c)
 // (port_ios.py) the iOS mods' hook wrapper is Frida's Interceptor itself here; their send() lines go to the log
 if (!globalThis.HOOK) globalThis.HOOK = Interceptor;
-if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
+if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
 if (!globalThis.__portReady) (function () { var t0 = Date.now(); globalThis.__portReady = function () {
   if (Date.now() - t0 < 20000) return false;
   try { return !Il2Cpp.exports.getCorlib().isNull(); } catch (e) { return false; } }; })();

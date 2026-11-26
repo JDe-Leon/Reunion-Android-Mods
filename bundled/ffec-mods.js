@@ -7,8 +7,159 @@
   } catch (e) {}
 })();
 
-// the bridge's warnings, errors and start-up lines also go to ffec-gadget.log (a gadget's console goes nowhere)
-function bootLog(s) { try { var f = new File("/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log", "a"); f.write(s + "\n"); f.close(); } catch (e) {} }
+// >>> port:one_log.js
+// ---- ffec-onelog (11-26): ONE troubleshooting log, ffec/Reunion-log.txt (owner: one universal log with everything we
+// could need to tell why a player's game crashed or a mod misbehaved; the same idea as iOS d051021, done the Android way).
+// Every mod writes its lines here (the bundle's log path is this file; the PC-ported mods too). Each launch adds:
+//   - a header: date, phone (maker, model, Android, SDK, build), the game's process id, Frida, which script ran (the
+//     Reunion loader's line from ffec-update.log), the saved mod settings
+//   - the PREVIOUS launch: how long it ran and when it was last alive (a heartbeat file, every 5 s), whether it left a
+//     crash dump (Unity's tombstone_NN in files/: signal, fault, abort message, backtrace), and its ERRORS from the
+//     phone's system log (logcat *:E - Unity exceptions, Java crashes, native aborts; warnings were 4000 lines of the
+//     game's harmless "Record already exists") - the game may read its own lines
+//   - later in the launch: the game version (Unity's Application.version) once il2cpp is up
+// Trimmed to the last ~3 MB past 6 MB. The old per-mod files (ffec-gadget.log, ffec-reunionpc.log, ffec-pcskips.log,
+// ffec-update.log) are deleted 30 s in - their lines are here. A copy for players: Download/Reunion-log.txt (the Files
+// app can't open Android/data on Android 11+), refreshed 30 s in and every 2 minutes. globalThis.ffecLogPath / ffecLogText() / ffecLog(s) for a
+// later "send log" button. Runs first in the mods part, synchronously, before any mod logs.
+(function () {
+  var FILES = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files";
+  var GD = FILES + "/ffec", PATH = GD + "/Reunion-log.txt", ALIVE = GD + "/.ffec-alive";
+  var MAX = 6 * 1024 * 1024, KEEP = 3 * 1024 * 1024;
+  function z(n, w) { n = "" + n; while (n.length < (w || 2)) n = "0" + n; return n; }
+  function ts() { var d = new Date(); return z(d.getUTCHours()) + ":" + z(d.getUTCMinutes()) + ":" + z(d.getUTCSeconds()) + "." + z(d.getUTCMilliseconds(), 3); }
+  function nf(name, ret, args) { try { var p = Module.findGlobalExportByName(name); return p ? new NativeFunction(p, ret, args) : null; } catch (e) { return null; } }
+  function readText(p) { try { return File.readAllText(p); } catch (e) { return null; } }
+  function raw(s) { try { var f = new File(PATH, "a"); f.write(s); f.close(); } catch (e) {} }
+  function line(s) { raw(ts() + " " + s + "\n"); }
+  function head(p, n) { try { var f = new File(p, "rb"), b = f.readBytes(n); f.close(); return String.fromCharCode.apply(null, new Uint8Array(b)); } catch (e) { return null; } }
+  try {
+    // ---- trim
+    try {
+      var f0 = new File(PATH, "rb"); f0.seek(0, File.SEEK_END); var size = f0.tell();
+      if (size > MAX) { f0.seek(size - KEEP); var keep = new Uint8Array(f0.readBytes()); f0.close(); var nl = keep.indexOf(10);
+        var w0 = new File(PATH, "wb"); w0.write(keep.slice(nl + 1).buffer); w0.close(); }
+      else f0.close();
+    } catch (e) {}
+    // the previous launch's start (its header), before this one's is written
+    var prevStart = null;
+    try { var t0 = readText(PATH) || "", hi = t0.lastIndexOf("========== "); if (hi >= 0) { var m0 = /========== (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)/.exec(t0.substr(hi, 60)); if (m0) prevStart = new Date(m0[1] + "T" + m0[2] + "Z"); } } catch (e) {}
+
+    // ---- header
+    var gp = nf("__system_property_get", "int", ["pointer", "pointer"]);
+    function prop(k) { try { var b = Memory.alloc(128); gp(Memory.allocUtf8String(k), b); return b.readUtf8String() || "?"; } catch (e) { return "?"; } }
+    var getpid = nf("getpid", "int", []), pid = getpid ? getpid() : 0;
+    var d = new Date();
+    raw("\n========== " + d.getUTCFullYear() + "-" + z(d.getUTCMonth() + 1) + "-" + z(d.getUTCDate()) + " " + ts() + " UTC launch ==========\n");
+    line("[log] phone " + prop("ro.product.manufacturer") + " " + prop("ro.product.model") + ", Android " + prop("ro.build.version.release") +
+         " (SDK " + prop("ro.build.version.sdk") + "), build " + prop("ro.build.display.id") + ", " + prop("ro.product.cpu.abi") +
+         ", pid " + pid + ", Frida " + (typeof Frida !== "undefined" ? Frida.version : "?"));
+    var up = readText(GD + "/ffec-update.log");
+    if (up) { var ul = up.replace(/\s+$/, "").split("\n"); line("[loader] " + ul[ul.length - 1].replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /, "")); }
+    var ft = readText(GD + "/ffec-features.json");
+    line("[settings] " + (ft ? ft.replace(/^\uFEFF/, "").replace(/\s+/g, " ") : "(none saved: defaults)"));
+
+    // ---- the previous launch: heartbeat, crash dump, system log
+    var al = readText(ALIVE), prevPid = 0;
+    if (al) {
+      var am = /pid (\d+) start (\d+) alive (\d+)/.exec(al);
+      if (am) { prevPid = +am[1]; var st = +am[2], la = +am[3];
+        line("[previous launch] pid " + prevPid + ", ran " + Math.round((la - st) / 1000) + " s, last alive " + new Date(la).toISOString().substr(0, 19).replace("T", " ") + " UTC" +
+             " (" + Math.round((Date.now() - la) / 1000) + " s before this start; the game closed, was closed, or crashed then)"); }
+    } else line("[previous launch] no heartbeat file (first launch with this log, or it never got going)");
+    // crash dumps: Unity writes files/tombstone_00..; the newest one after the previous start is that launch's crash
+    try {
+      var best = null;
+      for (var ti = 0; ti < 10; ti++) {
+        var tp = FILES + "/tombstone_" + z(ti), th = head(tp, 1200); if (!th) continue;
+        var tm = /Timestamp: (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)([+-]\d{4})?/.exec(th); if (!tm) continue;
+        var tz = tm[2] ? tm[2].substr(0, 3) + ":" + tm[2].substr(3) : "Z", when = new Date(tm[1].replace(" ", "T") + tz);
+        if (!best || when > best.when) best = { p: tp, when: when };
+      }
+      if (best && (!prevStart || best.when >= prevStart)) {
+        var tt = readText(best.p) || "", tl = tt.split("\n"), outL = [], bt = 0;
+        for (var li = 0; li < tl.length && outL.length < 60; li++) {
+          var s = tl[li];
+          if (/^(Timestamp|pid:|signal |Abort message|Cause:|Version |ABI:)/.test(s)) outL.push(s);
+          else if (/^backtrace:/.test(s)) bt = 1;
+          else if (bt && /^\s+#\d+/.test(s)) { if (bt++ <= 24) outL.push(s.replace(/\/data\/app\/[^ ]*\/lib\/arm64\//, "lib/")); }
+          else if (bt && s.trim() === "") bt = 0;
+        }
+        line("[previous launch] CRASHED - " + best.p.split("/").pop() + ":");
+        outL.forEach(function (s) { line("[crash] " + s.trim()); });
+      } else line("[previous launch] no crash dump" + (best ? " (newest: " + best.when.toISOString().substr(0, 19).replace("T", " ") + " UTC, older)" : ""));
+    } catch (e) { line("[log] crash dump read: " + e); }
+    // the previous launch's warnings/errors from logcat (an app may read its own uid's lines; the ring buffer is shared,
+    // so only recent launches are still in it)
+    var popen = nf("popen", "pointer", ["pointer", "pointer"]), fgets = nf("fgets", "pointer", ["pointer", "int", "pointer"]), pclose = nf("pclose", "int", ["pointer"]);
+    function sh(cmd, max) {
+      var out = []; if (!popen) return out;
+      var fp = popen(Memory.allocUtf8String(cmd), Memory.allocUtf8String("r")); if (fp.isNull()) return out;
+      var buf = Memory.alloc(1024);
+      while (out.length < max && !fgets(buf, 1024, fp).isNull()) out.push(buf.readUtf8String().replace(/\s+$/, ""));
+      pclose(fp); return out;
+    }
+    if (prevPid) {
+      try {
+        var lc = sh("logcat -d -b main,system,crash -v time --pid=" + prevPid + " *:E 2>&1", 4000);
+        // noisy, harmless lines out; the last 200 kept
+        // 11-26: the game's ad SDKs and the phone's media/webview libraries log harmless errors every launch - left out
+        var NOISE = /^-{9}|beginning of|chatty|identical \d+ lines|E\/(IntegrationHelper|IronSource|LevelPlaySDK|MULTIMEDIAConfig|OplusACodec|chromium|Surface|cr_|AdQuality)|hiddenapi:|No package ID|writable dex/;
+        lc = lc.filter(function (s) { return s && !NOISE.test(s); });
+        if (lc.length) { line("[previous launch] its errors from the system log (" + lc.length + (lc.length > 200 ? ", last 200" : "") + "):");
+          lc.slice(-200).forEach(function (s) { line("[logcat] " + s); }); }
+        else line("[previous launch] no errors in the system log for pid " + prevPid + " (ad-SDK / media noise left out)");
+      } catch (e) { line("[log] logcat read: " + e); }
+    }
+
+    // ---- this launch: heartbeat every 5 s (pid, start, last alive)
+    var startMs = Date.now();
+    function beat() { try { var f = new File(ALIVE, "w"); f.write("pid " + pid + " start " + startMs + " alive " + Date.now() + "\n"); f.close(); } catch (e) {} }
+    beat(); setInterval(beat, 5000);
+    // the game's version once il2cpp is up (Application.version), and this launch's own logcat errors on request
+    (function gameVersion(n) {
+      setTimeout(function () {
+        try {
+          var I = globalThis.Il2Cpp;
+          if (!I || !I.corlib || I.corlib.isNull && I.corlib.isNull()) { if (n < 30) gameVersion(n + 1); return; }
+          I.perform(function () {
+            try { var App = I.domain.assembly("UnityEngine.CoreModule").image.class("UnityEngine.Application");
+              line("[log] game " + App.method("get_version").invoke().content + ", Unity " + App.method("get_unityVersion").invoke().content); }
+            catch (e) { line("[log] game version: " + e); }
+          }, "main");
+        } catch (e) { if (n < 30) gameVersion(n + 1); }
+      }, n ? 2000 : 20000);
+    })(0);
+    // ---- clean-up: the old separate files (their lines are here now)
+    setTimeout(function () {
+      var unlink = nf("unlink", "int", ["pointer"]), gone = [];
+      ["ffec-gadget.log", "ffec-reunionpc.log", "ffec-pcskips.log", "ffec-update.log"].forEach(function (n) {
+        try { if (unlink && unlink(Memory.allocUtf8String(GD + "/" + n)) === 0) gone.push(n); } catch (e) {}
+      });
+      if (gone.length) line("[log] old log files removed: " + gone.join(", "));
+      copyOut("30 s in");
+    }, 30000);
+    // 11-26: a copy players can reach - Android/data is hidden from the Files app on Android 11+; Download/ isn't.
+    // Download/Reunion-log.txt is refreshed 30 s into each launch and then every 2 minutes (one file, overwritten).
+    var OUT = "/storage/emulated/0/Download/Reunion-log.txt", outLogged = false;
+    function copyOut(why) {
+      try {
+        var t = readText(PATH); if (t === null) return;
+        var w = new File(OUT, "w"); w.write(t); w.close();
+        if (!outLogged) { outLogged = true; line("[log] copy for sending: " + OUT + " (" + why + ")"); }
+      } catch (e) { if (!outLogged) { outLogged = true; line("[log] ! no copy in Download/: " + e); } }
+    }
+    setInterval(function () { copyOut("every 2 min"); }, 120000);
+    globalThis.ffecLogPath = PATH;
+    globalThis.ffecLogText = function () { return readText(PATH); };
+    globalThis.ffecLog = function (s) { line(String(s)); };
+    // this launch's errors so far, into the log (for a "send log" button, or a mod that hit trouble)
+    globalThis.ffecLogcatNow = function (why) { try { var l = sh("logcat -d -v time --pid=" + pid + " *:E 2>&1", 4000).slice(-200); line("[log] logcat now (" + (why || "asked") + "): " + l.length + " line(s)"); l.forEach(function (s) { line("[logcat] " + s); }); } catch (e) {} };
+  } catch (e) { raw(ts() + " [log] ! header: " + (e.stack || e) + "\n"); }
+})();
+// <<< port:one_log.js
+// the bridge's warnings, errors and start-up lines also go to the one log, Reunion-log.txt (a gadget's console goes nowhere)
+function bootLog(s) { try { var f = new File("/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt", "a"); f.write(new Date().toISOString().substr(11, 12) + " " + s + "\n"); f.close(); } catch (e) {} }
 (function () {
   ["warn", "error"].forEach(function (k) { var o = console[k]; console[k] = function () { bootLog("[ffec] " + k + ": " + Array.prototype.join.call(arguments, " ")); o.apply(console, arguments); }; });
   bootLog("[ffec] script start, il2cpp " + (Process.findModuleByName("libil2cpp.so") ? "in the module list" : "not in the module list"));
@@ -3546,7 +3697,7 @@ setTimeout(function () {
 // Any server. OFF unless "iconrows": true in ffec-features.json (Reunion > Battle). Takes effect next fight.
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function ilog(s) { console.log("[all-buff-icons] " + s); try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [all-buff-icons] " + s + "\n"); f.close(); } catch (e) {} }
   // Reawakened (10-17): the layout is adjustable from Reawakened's Battle layout panel, which writes these keys to
   // ffec-features.json while the game runs; a change re-lays every icon row on screen at once (relayoutAll), so the
@@ -4591,7 +4742,7 @@ setTimeout(function () {
 (function () {
   var WANT = 32, WINDOW = 90, T_START = Date.now();
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function glog(s) { console.log("[fastdl] " + s); try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [fastdl] " + s + "\n"); f.close(); } catch (e) {} }
   function enabled() {
     try { var j = JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); return j.fastdl !== false; } catch (e) { return true; }
@@ -4630,7 +4781,7 @@ setTimeout(function () {
   // Android (11-03): the phone's ffec folder; the Mods tab's "Buff/Debuff Timers" switch (a key that isn't there means
   // on, as for every switch there). Display only, so it follows the switch at once - no return to the title screen.
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function ilog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [buff-timers] " + s + "\n"); f.close(); } catch (e) {} }
   var on = false, readAt = 0;
   function enabled() {
@@ -4950,7 +5101,7 @@ setTimeout(function () {
   // unless "atbeven": false). The PC build's fixed offsets and its Windows address of the slider lambda are looked up by
   // name here. Applied when a bar is built, so a change takes effect from the next fight.
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function alog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [atb-spacing] " + s + "\n"); f.close(); } catch (e) {} }
   var on = false, readAt = 0;
   function enabled() {
@@ -5187,7 +5338,7 @@ setTimeout(function () {
 // battle id offsets checked by name; Reunion's outside-battle unlock / draw movie skips (Windows return addresses) left out.
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [lb-skip] " + s + "\n"); f.close(); } catch (e) {} }
   var feat = { limitbreaks: true, enemyskills: true, enemy: true, lbskip: true, bossskip: true, speed: 2 }, readAt = 0;
   function rd() {
@@ -5588,7 +5739,7 @@ setTimeout(function () {
 // from the next fight (or the next press of the game's speed button). Logged as [battle-turbo].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function tlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [battle-turbo] " + s + "\n"); f.close(); } catch (e) {} }
   var MAX = 3;
   function mult() {
@@ -5640,7 +5791,7 @@ setTimeout(function () {
 // scanning Setup's arm64 code.
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [draw-outfit] " + s + "\n"); f.close(); } catch (e) {} }
   // per character id: pairs [costume id, its weapon id], swords [every weapon id of the character] (from the master data)
   var DATA = {"1":{"pairs":[[1001,1001],[1003,1008],[1004,1020],[1005,1021],[1006,1022],[1007,1025],[1008,1028],[1009,1029],[1010,1031],[1011,1033],[1012,1036],[1013,1038],[1014,1039],[1016,1043],[1017,1007],[1018,1044],[1019,1048],[1020,1049],[1021,1050],[1022,1051],[1023,1055],[1024,1001]],"swords":[1001,1002,1003,1004,1006,1007,1008,1009,1012,1013,1015,1020,1021,1022,1024,1025,1028,1029,1030,1031,1032,1033,1034,1035,1036,1037,1038,1039,1040,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055]},"20":{"pairs":[[20001,20001],[20002,20001],[20004,20009],[20005,20011],[20006,20003],[20007,20012],[20008,20014],[20009,20018],[20010,20019],[20011,20020],[20012,20023],[20013,20031],[20014,20032],[20015,20034],[20016,20038],[20018,20042],[20019,20002]],"swords":[20001,20002,20003,20004,20005,20006,20007,20008,20009,20010,20011,20012,20013,20014,20015,20016,20018,20019,20020,20023,20024,20025,20026,20027,20028,20029,20031,20032,20034,20035,20036,20037,20038,20039,20041,20042]},"49":{"pairs":[[49001,49001],[49002,49002],[49003,49010],[49004,49011],[49005,49005],[49006,49015],[49007,49017],[49008,49016],[49009,49018],[49010,49024],[49011,49028],[49012,49030],[49013,49032],[49014,49033],[49015,49035],[49017,49037],[49018,49039],[49019,49040],[49020,49041],[49021,49043],[49022,49001]],"swords":[49001,49002,49003,49004,49005,49006,49007,49008,49009,49010,49011,49012,49013,49015,49016,49017,49018,49019,49020,49022,49023,49024,49026,49027,49028,49029,49030,49031,49032,49033,49034,49035,49037,49039,49040,49041,49042,49043]},"60":{"pairs":[[60001,60001],[60002,60007],[60003,60005],[60004,60010],[60005,60012],[60007,60014],[60008,60001],[60009,60001],[60010,60001]],"swords":[60001,60002,60003,60004,60005,60006,60007,60008,60009,60010,60012,60014]},"56":{"pairs":[[56001,56001],[56002,56003],[56003,56010],[56004,56013],[56005,56019],[56006,56022],[56008,56026],[56009,56030],[56010,56001],[56012,56001]],"swords":[56001,56002,56003,56004,56005,56006,56007,56008,56009,56010,56011,56012,56013,56014,56015,56016,56017,56019,56020,56021,56022,56023,56025,56026,56027,56028,56029,56030,56032]},"50":{"pairs":[[50001,50001],[50002,50008],[50003,50011],[50004,50012],[50005,50013],[50006,50016],[50007,50020],[50008,50030],[50009,50031],[50010,50032],[50011,50034]],"swords":[50001,50002,50003,50004,50005,50006,50007,50008,50010,50011,50012,50013,50014,50015,50016,50018,50019,50020,50021,50022,50023,50024,50026,50027,50029,50030,50031,50032,50033,50034]},"51":{"pairs":[[51001,51001],[51002,51001],[51003,51009],[51004,51012],[51005,51015],[51006,51023],[51007,51026],[51008,51030],[51009,51032]],"swords":[51001,51002,51003,51004,51005,51006,51007,51008,51009,51010,51012,51013,51015,51016,51017,51018,51020,51021,51022,51023,51024,51025,51026,51027,51029,51030,51031,51032]}};
@@ -6088,7 +6239,7 @@ setTimeout(function () {
 // ON unless "stampsheetskip": false in ffec-features.json. Logged as [stamp-sheet].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   var SHEET_X = 100;   // 11-04 (tester: "even faster"): Unity's top speed
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [stamp-sheet] " + s + "\n"); f.close(); } catch (e) {} }
   var on = true, readAt = 0;
@@ -6152,7 +6303,7 @@ setTimeout(function () {
 // comes within 6 s, it's shown. ON unless "noticesnew": false in ffec-features.json. Logged as [notices].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [notices] " + s + "\n"); f.close(); } catch (e) {} }
   function isOn() { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).noticesnew !== false; } catch (e) { return true; } }
   function install() {
@@ -6263,7 +6414,7 @@ setTimeout(function () {
 // ON unless "partyshare": false in ffec-features.json (Mods tab: Menus > Party Copy / Paste). Logged as [party-share].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log", LAST = GD + "/ffec-party-share.json";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt", LAST = GD + "/ffec-party-share.json";
   function isOn() { try { return JSON.parse(File.readAllText(FF).replace(/^\uFEFF/, "")).partyshare !== false; } catch (e) { return true; } }
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [party-share] " + s + "\n"); f.close(); } catch (e) {} }
   var CODE_IN_ANSWER = /Code:\s*([0-9A-Za-z]{4,16})/;
@@ -6546,7 +6697,7 @@ setTimeout(function () {
 // Logged as [home-music].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   var nlog = 0;
   function wlog(s) { if (nlog++ > 400) return; try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [home-music] " + s + "\n"); f.close(); } catch (e) {} }
   var HOME = "bgm_ff7_087";
@@ -6896,7 +7047,7 @@ setTimeout(function () {
 // ON unless "maxdamage": false in ffec-features.json. Everything found is logged as [max-damage].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function dlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [max-damage] " + s + "\n"); f.close(); } catch (e) {} }
   var on = true, readAt = 0;
   function enabled() {
@@ -8299,7 +8450,7 @@ setTimeout(function () {
 // the `cmp w?,#3` so b.ne is always taken -> the generic local path (same as Reunion's PC `cmp [rax+0x20],3; jne->jmp`).
 (function scoreDungeonEntry() {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function dlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [score-dungeon] " + s + "\n"); f.close(); } catch (e) {} }
   function enabled() { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).scoredungeon !== false; } catch (e) { return true; } }
   var I = globalThis.Il2Cpp;
@@ -8345,7 +8496,7 @@ setTimeout(function () {
 // battle_input (real scores). Crisis tags the request dungeonType=Crisis(2); for a ScoreDungeon fight we force it to 3.
 (function scoreDungeonEnd() {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function dlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [dungeon-end] " + s + "\n"); f.close(); } catch (e) {} }
   function enabled() { try { return JSON.parse(File.readAllText(FF).replace(/^﻿/, "")).scoredungeon !== false; } catch (e) { return true; } }
   var I = globalThis.Il2Cpp;
@@ -8416,7 +8567,7 @@ setTimeout(function () {
 // All read ffec-features.json live (cached 1 s), off unless true. Logged as [story].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function tlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [story] " + s + "\n"); f.close(); } catch (e) {} }
   var fj = {}, fAt = 0;
   function feat(k) {
@@ -8682,7 +8833,7 @@ setTimeout(function () {
 // Read live from ffec-features.json (cached 1 s), off unless set. Logged as [story].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function tlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [story] " + s + "\n"); f.close(); } catch (e) {} }
   var fj = {}, fAt = 0;
   function feat(k) {
@@ -8942,7 +9093,7 @@ setTimeout(function () {
 // ---- port:gc_skip.js (port_ios.py from ff7ec-ios-build/diag/ffec-gcskip-logic.js @eae503c)
 // (port_ios.py) the iOS mods' hook wrapper is Frida's Interceptor itself here; their send() lines go to the log
 if (!globalThis.HOOK) globalThis.HOOK = Interceptor;
-if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
+if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
 if (!globalThis.__portReady) (function () { var t0 = Date.now(); globalThis.__portReady = function () {
   if (Date.now() - t0 < 20000) return false;
   try { return !Il2Cpp.exports.getCorlib().isNull(); } catch (e) { return false; } }; })();
@@ -8995,7 +9146,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
 // ---- port:reunion_pc.js (port_ios.py from ff7ec-ios-build/diag/ffec-reunionpc-logic.js @a11700d, dropped: notices, the PC way, movie skip buttons)
 // (port_ios.py) the iOS mods' hook wrapper is Frida's Interceptor itself here; their send() lines go to the log
 if (!globalThis.HOOK) globalThis.HOOK = Interceptor;
-if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
+if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
 if (!globalThis.__portReady) (function () { var t0 = Date.now(); globalThis.__portReady = function () {
   if (Date.now() - t0 < 20000) return false;
   try { return !Il2Cpp.exports.getCorlib().isNull(); } catch (e) { return false; } }; })();
@@ -9030,9 +9181,9 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
   var I = __portIl2Cpp();
   function getenv(n) { try { var g = new NativeFunction(Module.findGlobalExportByName('getenv'), 'pointer', ['pointer']); var h = g(Memory.allocUtf8String(n)); return h.isNull() ? null : h.readUtf8String(); } catch (e) { return null; } }
   var FF = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-features.json';
-  var LG = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-reunionpc.log';
+  var LG = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt';
   function flog(s) { try { var f = new File(LG, 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} }
-  function logger(tag) { var n = 0; return function (s) { if (n++ > 200) return; try { __portSend('[' + tag + '] ' + s); } catch (e) {} flog('[' + tag + '] ' + s); }; }
+  function logger(tag) { var n = 0; return function (s) { if (n++ > 200) return; flog('[' + tag + '] ' + s); }; }   // 11-26: once, into the one log
   var T = function (s) { flog('  . ' + s); };   // 11-25 step trace (written at once, so a hang shows where it stopped)
   var ON = {}, readAt = 0, DEF = { homeloop: true, fastsave: true, drawlist: true, steadytabs: false, guildtabs: true, bonustabs: true, lbkeep: true, exchangemax: true, eventseen: false, makoheader: true, synthpages: true, tutorialskip: false, exshadow: true, menuclean: true, noticesnew: true, enemy: true, unlockskip: false, drawmovieskip: false };
   function on(k) {
@@ -9715,7 +9866,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
 // ---- port:pc_skips.js (port_ios.py from ff7ec-ios-build/diag/ffec-reunionpc-logic.js @94ebf68, dropped: no-wallpaper-flash, no-save-freeze, victory-draws, steady-tabs, fast-guild-records, event-bonus-tabs, keep-ally-limit, exchange-9999, skip-card-intros, mako-gem-header, synthesis-pages, close-tutorials, text-shadows, notices, the PC way)
 // (port_ios.py) the iOS mods' hook wrapper is Frida's Interceptor itself here; their send() lines go to the log
 if (!globalThis.HOOK) globalThis.HOOK = Interceptor;
-if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
+if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
 if (!globalThis.__portReady) (function () { var t0 = Date.now(); globalThis.__portReady = function () {
   if (Date.now() - t0 < 20000) return false;
   try { return !Il2Cpp.exports.getCorlib().isNull(); } catch (e) { return false; } }; })();
@@ -9736,9 +9887,9 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
   var I = __portIl2Cpp();
   function getenv(n) { try { var g = new NativeFunction(Module.findGlobalExportByName('getenv'), 'pointer', ['pointer']); var h = g(Memory.allocUtf8String(n)); return h.isNull() ? null : h.readUtf8String(); } catch (e) { return null; } }
   var FF = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-features.json';
-  var LG = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-pcskips.log';
+  var LG = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt';
   function flog(s) { try { var f = new File(LG, 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} }
-  function logger(tag) { var n = 0; return function (s) { if (n++ > 200) return; try { __portSend('[' + tag + '] ' + s); } catch (e) {} flog('[' + tag + '] ' + s); }; }
+  function logger(tag) { var n = 0; return function (s) { if (n++ > 200) return; flog('[' + tag + '] ' + s); }; }   // 11-26: once, into the one log
   var T = function (s) { flog('  . ' + s); };   // 11-25 step trace (written at once, so a hang shows where it stopped)
   var ON = {}, readAt = 0, DEF = { homeloop: true, fastsave: true, drawlist: true, steadytabs: false, guildtabs: true, bonustabs: true, lbkeep: true, exchangemax: true, eventseen: false, makoheader: true, synthpages: true, tutorialskip: false, exshadow: true, menuclean: true, noticesnew: true, enemy: true, unlockskip: false, drawmovieskip: false, battleautoskip: false, intro: false, stampskip: false, introautotap: false, menuspeed: false, drawskipall: false, drawautotap: false, stampautotap: false };
   function on(k) {
@@ -10121,7 +10272,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
 // its "Auto-convert" section (pfb_out_game_option_section_weapon: title bar, label, description, SwitchButton). Any
 // other tab puts the Game page back. A switch's flip is SwitchButton.<Start>b__22_0(bool), hooked.
 (function () {
-  var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec", FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec", FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function mlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [mods-tab] " + s + "\n"); f.close(); } catch (e) {} }
   var MODS = 100, GAME = 0, TRACKING_AD = -1;
   // 11-26 (owner): laid out as PC Reunion's and iOS's (ff7ec-ios-build 94ebf68). grp = the Menu button a row sits under
@@ -10942,7 +11093,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
 // network blocks the ad host (an ad-blocking DNS, say) sat on a black "Connecting" screen forever. There are no ads
 // to show here, so a failed start counts as finished.
 ;(function () {
-  var LG = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log";
+  var LG = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt";
   function log(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [ads-guard] " + s + "\n"); f.close(); } catch (e) {} }
   setTimeout(function () { Il2Cpp.perform(function () {
     try {

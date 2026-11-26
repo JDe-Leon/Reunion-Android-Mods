@@ -12,7 +12,7 @@
   // unless "atbeven": false). The PC build's fixed offsets and its Windows address of the slider lambda are looked up by
   // name here. Applied when a bar is built, so a change takes effect from the next fight.
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function alog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [atb-spacing] " + s + "\n"); f.close(); } catch (e) {} }
   var on = false, readAt = 0;
   function enabled() {

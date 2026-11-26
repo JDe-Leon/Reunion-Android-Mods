@@ -12,7 +12,7 @@
 // All read ffec-features.json live (cached 1 s), off unless true. Logged as [story].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function tlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [story] " + s + "\n"); f.close(); } catch (e) {} }
   var fj = {}, fAt = 0;
   function feat(k) {

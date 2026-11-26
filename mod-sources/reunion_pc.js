@@ -1,7 +1,7 @@
 // ---- port:reunion_pc.js (port_ios.py from ff7ec-ios-build/diag/ffec-reunionpc-logic.js @a11700d, dropped: notices, the PC way, movie skip buttons)
 // (port_ios.py) the iOS mods' hook wrapper is Frida's Interceptor itself here; their send() lines go to the log
 if (!globalThis.HOOK) globalThis.HOOK = Interceptor;
-if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
+if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt', 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} };
 if (!globalThis.__portReady) (function () { var t0 = Date.now(); globalThis.__portReady = function () {
   if (Date.now() - t0 < 20000) return false;
   try { return !Il2Cpp.exports.getCorlib().isNull(); } catch (e) { return false; } }; })();
@@ -36,9 +36,9 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
   var I = __portIl2Cpp();
   function getenv(n) { try { var g = new NativeFunction(Module.findGlobalExportByName('getenv'), 'pointer', ['pointer']); var h = g(Memory.allocUtf8String(n)); return h.isNull() ? null : h.readUtf8String(); } catch (e) { return null; } }
   var FF = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-features.json';
-  var LG = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-reunionpc.log';
+  var LG = '/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt';
   function flog(s) { try { var f = new File(LG, 'a'); f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\n'); f.close(); } catch (e) {} }
-  function logger(tag) { var n = 0; return function (s) { if (n++ > 200) return; try { __portSend('[' + tag + '] ' + s); } catch (e) {} flog('[' + tag + '] ' + s); }; }
+  function logger(tag) { var n = 0; return function (s) { if (n++ > 200) return; flog('[' + tag + '] ' + s); }; }   // 11-26: once, into the one log
   var T = function (s) { flog('  . ' + s); };   // 11-25 step trace (written at once, so a hang shows where it stopped)
   var ON = {}, readAt = 0, DEF = { homeloop: true, fastsave: true, drawlist: true, steadytabs: false, guildtabs: true, bonustabs: true, lbkeep: true, exchangemax: true, eventseen: false, makoheader: true, synthpages: true, tutorialskip: false, exshadow: true, menuclean: true, noticesnew: true, enemy: true, unlockskip: false, drawmovieskip: false };
   function on(k) {

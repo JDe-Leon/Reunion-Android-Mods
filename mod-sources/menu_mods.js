@@ -8,7 +8,7 @@
 // its "Auto-convert" section (pfb_out_game_option_section_weapon: title bar, label, description, SwitchButton). Any
 // other tab puts the Game page back. A switch's flip is SwitchButton.<Start>b__22_0(bool), hooked.
 (function () {
-  var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec", FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec", FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function mlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [mods-tab] " + s + "\n"); f.close(); } catch (e) {} }
   var MODS = 100, GAME = 0, TRACKING_AD = -1;
   // 11-26 (owner): laid out as PC Reunion's and iOS's (ff7ec-ios-build 94ebf68). grp = the Menu button a row sits under
@@ -829,7 +829,7 @@
 // network blocks the ad host (an ad-blocking DNS, say) sat on a black "Connecting" screen forever. There are no ads
 // to show here, so a failed start counts as finished.
 ;(function () {
-  var LG = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/ffec-gadget.log";
+  var LG = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec/Reunion-log.txt";
   function log(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [ads-guard] " + s + "\n"); f.close(); } catch (e) {} }
   setTimeout(function () { Il2Cpp.perform(function () {
     try {

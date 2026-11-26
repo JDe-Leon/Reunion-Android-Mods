@@ -15,7 +15,7 @@
 // battle id offsets checked by name; Reunion's outside-battle unlock / draw movie skips (Windows return addresses) left out.
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [lb-skip] " + s + "\n"); f.close(); } catch (e) {} }
   var feat = { limitbreaks: true, enemyskills: true, enemy: true, lbskip: true, bossskip: true, speed: 2 }, readAt = 0;
   function rd() {

@@ -9,7 +9,7 @@
 // ON unless "stampsheetskip": false in ffec-features.json. Logged as [stamp-sheet].
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   var SHEET_X = 100;   // 11-04 (tester: "even faster"): Unity's top speed
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [stamp-sheet] " + s + "\n"); f.close(); } catch (e) {} }
   var on = true, readAt = 0;

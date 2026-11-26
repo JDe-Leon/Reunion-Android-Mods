@@ -34,6 +34,7 @@ IOS = os.path.join(EC, 'ff7ec-ios-build')
 PKG = 'com.square_enix.android_googleplay.ff7ecww'
 GD = '/storage/emulated/0/Android/data/' + PKG + '/files/ffec'
 ADB = next((p for p in ['/mnt/c/Android/SDK/platform-tools/adb.exe'] if os.path.exists(p)), 'adb')
+BOOT = '// the bridge\'s warnings, errors and start-up lines'      # the bundle's first log line (one_log.js goes before it)
 MODS_START = '// ---- ffec-iconrows'                           # first mod module: before it is the bridge (ES2020, esprima can't)
 MENU = '// ---- ffec-mods-tab'
 
@@ -48,7 +49,9 @@ REWRITES = [
     # asked for "main" - game code called from a timer off the main thread can crash Unity
     (r"var I = globalThis\.Il2Cpp;", lambda m: 'var I = __portIl2Cpp();', 'Il2Cpp -> perform on the main thread (as on iOS)'),
     (r"(?<![\w.])Il2Cpp\.perform\(", lambda m: '__portIl2Cpp().perform(', 'Il2Cpp.perform -> on the main thread (as on iOS)'),
-    (r"\bsend\(", lambda m: '__portSend(', 'send() -> ffec-gadget.log (a gadget script has no host to send to)'),
+    # 11-26: one log on Android (one_log.js): a mod's own ffec/ffec-<name>.log becomes Reunion-log.txt
+    (r"/ffec-[A-Za-z0-9_-]+\.log(['\"])", lambda m: '/Reunion-log.txt' + m.group(1), 'per-mod log file -> Reunion-log.txt'),
+    (r"\bsend\(", lambda m: '__portSend(', 'send() -> Reunion-log.txt (a gadget script has no host to send to)'),
     # known ABI fixes, one per ported hook (Apple's arm64 ABI packs stack arguments by size; Android's AAPCS64 gives each
     # an 8-byte slot). exchange-9999: NumericStepper.Setup's digitsCount, the 2nd stack argument (after bool isEnable).
     (r"this\.context\.sp\.add\(4\);", lambda m: 'this.context.sp.add(8);   // Android: 8-byte stack slots (iOS: +4)',
@@ -67,7 +70,7 @@ FLAGS = [
 ]
 PRELUDE = ("// (port_ios.py) the iOS mods' hook wrapper is Frida's Interceptor itself here; their send() lines go to the log\n"
            "if (!globalThis.HOOK) globalThis.HOOK = Interceptor;\n"
-           "if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('" + GD + "/ffec-gadget.log', 'a'); "
+           "if (!globalThis.__portSend) globalThis.__portSend = function (s) { try { var f = new File('" + GD + "/Reunion-log.txt', 'a'); "
            "f.write(new Date().toISOString().substr(11, 12) + ' ' + s + '\\n'); f.close(); } catch (e) {} };\n"
            "if (!globalThis.__portReady) (function () { var t0 = Date.now(); globalThis.__portReady = function () {\n"
            "  if (Date.now() - t0 < 20000) return false;\n"
@@ -196,6 +199,10 @@ def cmd_splice(a):
         if o in b:
             i = b.index(o); j = b.index(c, i) + len(c)
             b = b[:i] + blk + b[j:]; print('replaced ' + name)
+        elif name == 'one_log.js':                                 # the one log: before the bridge's boot log line, before anything logs
+            i = b.find(BOOT)
+            if i < 0: sys.exit('bundle: no "%s" line' % BOOT)
+            b = b[:i] + blk + b[i:]; print('added one_log.js (before the boot log)')
         else:
             i = b.find(MENU)
             if i < 0: sys.exit('no Mods tab module in the bundle')
@@ -305,7 +312,7 @@ def cmd_restart(a):
 def cmd_log(a):
     n = str(a.n or 80)
     files = adb('shell', 'ls', GD, cap=True).stdout.split()
-    for f in [x for x in files if x.endswith('.log')]:
+    for f in [x for x in files if x.endswith('.log') or x == 'Reunion-log.txt']:
         if a.name and a.name not in f: continue
         print('==== ' + f); sys.stdout.write(adb('shell', 'tail', '-n', n, GD + '/' + f, cap=True, check=False).stdout)
 

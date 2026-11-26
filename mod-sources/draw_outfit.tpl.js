@@ -12,7 +12,7 @@
 // scanning Setup's arm64 code.
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
+  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
   function wlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [draw-outfit] " + s + "\n"); f.close(); } catch (e) {} }
   // per character id: pairs [costume id, its weapon id], swords [every weapon id of the character] (from the master data)
   var DATA = __DRAWDATA__;
