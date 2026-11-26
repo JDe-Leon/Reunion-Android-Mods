@@ -28,6 +28,11 @@
   var RETRY = { n: 3, fmt: function (c) { return RETRY_T[c] || "Ask"; },
                 load: function (j) { var i = RETRY_V.indexOf(j.storyretry); return i < 0 ? 0 : i; },
                 apply: function (c) { writeFeat("storyretry", RETRY_V[c] || "ask"); } };
+  // Frame Rate (11-26, as iOS): frame_rate.js reads "fps"; a pick applies at once through globalThis.ffecSetFps
+  var FPS_V = [30, 60, 120];
+  var FPS = { n: 3, fmt: function (c) { return String(FPS_V[c] || 30); },
+              load: function (j) { var i = FPS_V.indexOf(Number(j.fps)); return i < 0 ? 0 : i; },
+              apply: function (c) { var v = FPS_V[c] || 30; writeFeat("fps", v); try { if (globalThis.ffecSetFps) globalThis.ffecSetFps(v); } catch (e) { mlog("fps apply: " + e); } } };
   var ITEMS = [
     { grp: "Battle", key: "lbskip", title: "Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
@@ -103,7 +108,9 @@
     { grp: "Menus", key: "partyshare", title: "Menu Behaviour", sub: true, label: "Party Copy/Paste Team Codes",
       desc: "Copy also gets the team's Reunion code (on the clipboard). Paste opens Paste/Import: Paste puts this device's copied team in the slot, Import brings in a team by its code." },
     { grp: "Menus", key: "homemusic", title: "Menu Behaviour", sub: true, label: "Music Box on Home",
-      desc: "A drop-up box in the bottom-right corner of Home: pick the song for Home and the menus that share it (or silence it)." }
+      desc: "A drop-up box in the bottom-right corner of Home: pick the song for Home and the menus that share it (or silence it)." },
+    { grp: "Menus", key: "fps", kind: "pips", st: FPS, title: "Display", label: "Frame Rate",
+      desc: "Frames per second" }
   ];
   // 11-26 (owner, as iOS): fixes with no menu row, always on (a saved "off" from the old menu is put back on at load)
   var FORCED = ["fastsave", "guildtabs", "homeloop", "drawlist", "makoheader", "synthpages", "exshadow", "menuclean", "bonustabs", "lbkeep", "maxdamage", "gcskip", "noticesnew", "fastdl"];
