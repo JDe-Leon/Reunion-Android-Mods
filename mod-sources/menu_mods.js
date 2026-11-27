@@ -589,7 +589,13 @@
       });
       function makeStepper(pg, it) {
         var tpl = volumeTemplate(); if (!tpl) return null;
-        var c = INST.invoke(tpl.method("get_gameObject").invoke(), pg), t = c.method("get_transform").invoke();
+        // 11-26 on-device: after a fight, all three steppers failed ("abort was called" in Instantiate) - the kept Sound page
+        // prefab row had been unloaded with the battle's scene change while its wrapper still read as alive. The row is
+        // looked up again once and the copy retried.
+        var c;
+        try { c = INST.invoke(tpl.method("get_gameObject").invoke(), pg); }
+        catch (e) { mlog("stepper: kept volume row unusable (" + e.message + "), looking it up again"); volTpl = null; tpl = volumeTemplate(); if (!tpl) return null; c = INST.invoke(tpl.method("get_gameObject").invoke(), pg); }
+        var t = c.method("get_transform").invoke();
         c.method("set_name").invoke(Il2Cpp.string("ffec-mod-" + it.key));
         c.method("SetActive", 1).invoke(true);
         if (ADAPTER) { var ad = c.method("GetComponentsInChildren", 2).invoke(ADAPTER.type.object, true); for (var i = 0; i < ad.length; i++) ad.get(i).method("set_enabled").invoke(false); }
