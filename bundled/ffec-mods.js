@@ -10801,7 +10801,9 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
       // a hook overwrites 16 bytes: a shorter function would take the next one with it (11-26: a login hang from that)
       var p = st.virtualAddress;
       for (var i = 0; i < 4; i++) { var ins = Instruction.parse(p); if (/^(ret|b|br)$/.test(ins.mnemonic)) { log("NOT installed: OnStart too short to hook"); return; } p = ins.next; }
-      var off = fd.offset, seen = 0;
+      var off = fd.offset, seen = 0, uf = 0, gameTL = null;
+      try { var TMk = null; Il2Cpp.domain.assemblies.forEach(function (x) { if (!TMk) try { TMk = x.image.class("Command.TimeManager"); } catch (e) {} });
+        var gG = TMk.method("get_Game"); gameTL = function () { return gG.invoke(); }; } catch (e) { log("! no Game time layer: " + e); }
       Interceptor.attach(st.virtualAddress, { onEnter: function (a) {
         try {
           var w = wanted(); if (w >= 0.7) return;
@@ -10810,7 +10812,14 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
           if (!(was > w)) return;
           d.writeFloat(w);
           if (seen++ < 5) log("swap " + was.toFixed(2) + " s -> " + w.toFixed(2) + " s");
+          this.unfreeze = true;
         } catch (e) { log("! " + e); }
+      }, onLeave: function () {
+        // OnStart stops the Game time layer (LocalTimeScale 0) for the whole swap - the fight's picture froze, then jumped
+        // ahead (its logic, the GameLogic layer, kept going); 11-26 owner: "frames pause then skip ahead". Set back to 1.
+        if (!this.unfreeze || !gameTL) return;
+        try { var L = gameTL(); if (L && L.field("_localTimeScale").value === 0) { L.method("set_LocalTimeScale").invoke(1); if (uf++ < 3) log("swap: the fight's picture kept running"); } }
+        catch (e) { if (uf++ < 3) log("! unfreeze: " + e); }
       } });
       // the HUD's waits, scaled at each swap start
       try {
@@ -10850,6 +10859,37 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
 
 
 
+
+// >>> port:bridge_cache.js
+// ---- ffec-bridgecache (11-26, owner: "the fight pauses at each character swap"): the il2cpp bridge looks a method up by
+// name on every obj.method("x") / klass.method("x") call and builds a fresh Il2Cpp.Method - and with it a fresh Frida
+// NativeFunction on the first invoke - every time (its @lazy caches live on that one throw-away object). Mods that call
+// game methods by name in a loop paid that per call: 11-26 on-device (OnePlus 8 Pro, solo fight, 12 swaps), atb_spacing's
+// bar relayout after each swap's HUD rebuild took ~150-180 ms in one frame (stock swap frame ~36 ms of UI work). Here
+// Class.tryMethod / tryField keep what they found per class + name (+ parameter count): the same Method object comes back,
+// so its NativeFunction, signature and types are built once. il2cpp metadata never changes in a running game, so a found
+// member stays valid; a miss is not kept. Bridge-level, so every mod gets it; no il2cpp calls at load (prototype patch only).
+(function () {
+  var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec", LG = GD + "/Reunion-log.txt";
+  function log(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [bridge-cache] " + s + "\n"); f.close(); } catch (e) {} }
+  try {
+    var C = globalThis.Il2Cpp && globalThis.Il2Cpp.Class;
+    if (!C || !C.prototype.tryMethod || !C.prototype.tryField) { log("NOT installed: no Il2Cpp.Class"); return; }
+    var tm = C.prototype.tryMethod, tf = C.prototype.tryField, M = new Map(), F = new Map();
+    C.prototype.tryMethod = function (name, parameterCount) {
+      var n = parameterCount === undefined ? -1 : parameterCount, k = this.handle.toString() + "|" + name + "|" + n, v = M.get(k);
+      if (v) return v;
+      v = tm.call(this, name, n); if (v) M.set(k, v); return v;
+    };
+    C.prototype.tryField = function (name) {
+      var k = this.handle.toString() + "|" + name, v = F.get(k);
+      if (v) return v;
+      v = tf.call(this, name); if (v) F.set(k, v); return v;
+    };
+    log("ready (method and field lookups cached)");
+  } catch (e) { log("NOT installed: " + e); }
+})();
+// <<< port:bridge_cache.js
 
 // ---- ffec-mods-tab (11-03): a "Mods" tab in the game's own Settings window, its switches the game's own. Each switch
 // writes its key to ffec-features.json (the file every mod here reads; a key that isn't there means on).

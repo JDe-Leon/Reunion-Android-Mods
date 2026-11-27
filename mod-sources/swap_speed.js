@@ -30,7 +30,9 @@
       // a hook overwrites 16 bytes: a shorter function would take the next one with it (11-26: a login hang from that)
       var p = st.virtualAddress;
       for (var i = 0; i < 4; i++) { var ins = Instruction.parse(p); if (/^(ret|b|br)$/.test(ins.mnemonic)) { log("NOT installed: OnStart too short to hook"); return; } p = ins.next; }
-      var off = fd.offset, seen = 0;
+      var off = fd.offset, seen = 0, uf = 0, gameTL = null;
+      try { var TMk = null; Il2Cpp.domain.assemblies.forEach(function (x) { if (!TMk) try { TMk = x.image.class("Command.TimeManager"); } catch (e) {} });
+        var gG = TMk.method("get_Game"); gameTL = function () { return gG.invoke(); }; } catch (e) { log("! no Game time layer: " + e); }
       Interceptor.attach(st.virtualAddress, { onEnter: function (a) {
         try {
           var w = wanted(); if (w >= 0.7) return;
@@ -39,7 +41,14 @@
           if (!(was > w)) return;
           d.writeFloat(w);
           if (seen++ < 5) log("swap " + was.toFixed(2) + " s -> " + w.toFixed(2) + " s");
+          this.unfreeze = true;
         } catch (e) { log("! " + e); }
+      }, onLeave: function () {
+        // OnStart stops the Game time layer (LocalTimeScale 0) for the whole swap - the fight's picture froze, then jumped
+        // ahead (its logic, the GameLogic layer, kept going); 11-26 owner: "frames pause then skip ahead". Set back to 1.
+        if (!this.unfreeze || !gameTL) return;
+        try { var L = gameTL(); if (L && L.field("_localTimeScale").value === 0) { L.method("set_LocalTimeScale").invoke(1); if (uf++ < 3) log("swap: the fight's picture kept running"); } }
+        catch (e) { if (uf++ < 3) log("! unfreeze: " + e); }
       } });
       // the HUD's waits, scaled at each swap start
       try {
