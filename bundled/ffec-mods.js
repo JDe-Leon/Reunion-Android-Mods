@@ -10801,7 +10801,21 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
       // a hook overwrites 16 bytes: a shorter function would take the next one with it (11-26: a login hang from that)
       var p = st.virtualAddress;
       for (var i = 0; i < 4; i++) { var ins = Instruction.parse(p); if (/^(ret|b|br)$/.test(ins.mnemonic)) { log("NOT installed: OnStart too short to hook"); return; } p = ins.next; }
-      var off = fd.offset, seen = 0, uf = 0, gameTL = null;
+      var off = fd.offset, seen = 0, uf = 0, gameTL = null, inStart = false, dims = 0;
+      // the swap's dim: OnStart plays a darkening post-process profile, PostProcessManager.PlayTemporaryProfileAsync(timeLayer,
+      // duration, profile, curve) (11-26 on-device: the owner wanted the dim gone). Called from our OnStart (inStart), its
+      // duration (s0) is cut to 1 ms: the fade is over on its first frame. Other callers (other effects) are left alone.
+      try {
+        var PPM = null; Il2Cpp.domain.assemblies.forEach(function (x) { if (!PPM) try { PPM = x.image.class("Command.PostProcessManager"); } catch (e) {} });
+        var ptp = PPM.method("PlayTemporaryProfileAsync", 4), pq = ptp.virtualAddress, pok = true;
+        for (var pi = 0; pi < 4; pi++) { var pin = Instruction.parse(pq); if (/^(ret|b|br)$/.test(pin.mnemonic)) pok = false; pq = pin.next; }
+        if (!pok) log("! dim left alone: PlayTemporaryProfileAsync too short to hook");
+        else Interceptor.attach(ptp.virtualAddress, { onEnter: function () {
+          if (!inStart) return;
+          try { var was = this.context.s0; this.context.s0 = 0.001; if (dims++ < 3) log("swap dim " + Number(was).toFixed(2) + " s -> off (now " + Number(this.context.s0).toFixed(3) + ")"); }
+          catch (e) { if (dims++ < 3) log("! dim: " + e); }
+        } });
+      } catch (e) { log("! dim not installed: " + e); }
       try { var TMk = null; Il2Cpp.domain.assemblies.forEach(function (x) { if (!TMk) try { TMk = x.image.class("Command.TimeManager"); } catch (e) {} });
         var gG = TMk.method("get_Game"); gameTL = function () { return gG.invoke(); }; } catch (e) { log("! no Game time layer: " + e); }
       Interceptor.attach(st.virtualAddress, { onEnter: function (a) {
@@ -10812,9 +10826,10 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
           if (!(was > w)) return;
           d.writeFloat(w);
           if (seen++ < 5) log("swap " + was.toFixed(2) + " s -> " + w.toFixed(2) + " s");
-          this.unfreeze = true;
+          this.unfreeze = true; inStart = true;
         } catch (e) { log("! " + e); }
       }, onLeave: function () {
+        inStart = false;
         // OnStart stops the Game time layer (LocalTimeScale 0) for the whole swap - the fight's picture froze, then jumped
         // ahead (its logic, the GameLogic layer, kept going); 11-26 owner: "frames pause then skip ahead". Set back to 1.
         if (!this.unfreeze || !gameTL) return;
