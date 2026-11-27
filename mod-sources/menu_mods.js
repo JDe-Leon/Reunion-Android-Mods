@@ -38,11 +38,11 @@
   var SHOPCOLS = { n: 3, fmt: function (c) { return String(SHOP_V[c] || 3); },
                    load: function (j) { var i = SHOP_V.indexOf(Number(j.shopcols)); return i < 0 ? 0 : i; },
                    apply: function (c) { writeFeat("shopcols", SHOP_V[c] || 3); } };
-  // Character swap time (11-26, swap_speed.js reads "swaptime"; 0.7 = the game's own)
-  var SWAP_V = [0.7, 0.45, 0.3], SWAP_T = ["Normal", "Fast", "Faster"];
-  var SWAPT = { n: 3, fmt: function (c) { return SWAP_T[c] || "Normal"; },
-                load: function (j) { var v = Number(j.swaptime), i = SWAP_V.indexOf(v); return i < 0 ? 0 : i; },
-                apply: function (c) { writeFeat("swaptime", SWAP_V[c] || 0.7); } };
+  // Character swap speed (11-26, owner: a stepper, as Battle turbo): x1.00..x5.00 in 0.25 steps (counts x100); saved as the
+  // swap time swap_speed.js reads, "swaptime" = 0.7 / speed (x1 = 0.7 s = the game's own)
+  var SWAPT = { min: 100, max: 500, step: 25, fmt: function (c) { return "x" + (c / 100).toFixed(2); },
+                save: function (c) { return Math.round(70000 / c) / 1000; },
+                load: function (j) { var v = Number(j.swaptime); if (!(v >= 0.1 && v <= 0.7)) return 100; return Math.min(500, Math.max(100, Math.round(70 / v / 25) * 25)); } };
   var ITEMS = [
     { grp: "Battle", key: "lbskip", title: "Skips", label: "Limit Break skip button",
       desc: "Solo fights: a skip button on your limit breaks. Races to the final hit, shows it and its damage, then ends." },
@@ -58,8 +58,8 @@
       desc: "How fast a skipped Limit Break plays." },
     { grp: "Battle", key: "turbo", kind: "stepper", st: TURBO, title: "Battle Speed", sub: true, label: "Battle turbo",
       desc: "Speeds up solo fights, from the next fight." },
-    { grp: "Battle", key: "swaptime", kind: "pips", st: SWAPT, title: "Battle Speed", sub: true, label: "Character swap",
-      desc: "Solo fights: how long a swap takes before the new character can act." },
+    { grp: "Battle", key: "swaptime", kind: "stepper", st: SWAPT, title: "Battle Speed", sub: true, label: "Character swap speed",
+      desc: "Solo fights: x1 is the game's own swap. Higher, the next character can act and swap sooner." },
     { grp: "Battle", key: "atbeven", title: "Battle HUD", label: "Improve ATB bar spacing",
       desc: "Extra ATB segments are as wide as the normal ones." },
     { grp: "Battle", key: "iconrows", title: "Battle HUD", sub: true, label: "Improve buff/debuff icon layout",

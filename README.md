@@ -19,7 +19,7 @@ the Reunion app, plus the app-side patcher changes that inject it.
 | `mod-sources/quiet_start.js` | Lighter start: Unity warnings off from +0.5 s (title ~7 s sooner: 21 s vs 28 s), the ad SDK never started (no ads in this build); `[timing]` lines (title, start, Home). Switches `quietlogs` / `noads`, on unless false |
 | `mod-sources/frame_rate.js` | Frame Rate 30/60/120 (Mods > Menus > Display, key `fps`, default 30 = the game's). Above 60, if the screen is still held lower 2 s later (OnePlus caps unlisted games at 60 Hz), the window itself asks for the rate (UI thread, via Unity's AndroidJNI). Logs "measured N fps" |
 | `mod-sources/shop_cols.js` | Port of Reunion PC's ffec-shop-4col.js (Jabro): shop rows of 3, 4 or 5 items (Mods > Menus > Menu Behaviour, key `shopcols`, 3 = the game's); applies when a shop page is reopened |
-| `mod-sources/swap_speed.js` | Character swap Normal/Fast/Faster (0.70/0.45/0.30 s; Mods > Battle > Battle Speed, key `swaptime`): the swap command's duration and the HUD's two waits (skill bar, swap again) scaled. Real solo fights only |
+| `mod-sources/swap_speed.js` | Character swap speed stepper x1.00-x5.00 (0.70-0.14 s; Mods > Battle > Battle Speed, key `swaptime`): the swap command's duration and the Player + Friend HUD waits (skill bar, swap again) scaled. Real solo fights only |
 | `tools/ffec_text.py` | offline lookup of game text / master data (costume, weapon, character names and ids); key read locally, never stored |
 | `HANDOFF.md`, `COOP-TITLES-AND-LOBBY.md` | notes |
 
