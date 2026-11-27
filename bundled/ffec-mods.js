@@ -5087,6 +5087,7 @@ setTimeout(function () {
   }); }, 25000);
 })();
 
+// >>> port:atb_spacing.js
 // ---- ffec-atbeven (10-03): extra max ATB (memoria etc.) gets segments as wide as the normal ones. Square draws the base
 // 7 in the ATB gauge (AtbGaugePresenter, 600 px on the main bar = 85.7 each) and bolts the extras on as a separate
 // AddAtbGaugePresenter squeezed to about half that (128 px for 3 = 42.7). After the game's own AdjustSizeAndPosition
@@ -5126,17 +5127,42 @@ setTimeout(function () {
         // what we last wrote per transform+axis: if the game hasn't rewritten it since, our own write must not become the
         // new baseline (that would shrink the bar again on every call)
         var mine = {}, origArr = {};
+        // 11-26 (swap pause): each character swap sets every bar up again and the game resets its layout, so the whole
+        // relayout runs per bar per swap. Through the bridge (obj.method(..).invoke()) that was ~45-58 ms a swap on the
+        // OnePlus 8 Pro. The handful of Unity calls it makes are called straight here instead (Frida NativeFunctions on the
+        // managed wrappers, Vector2/3/Rect as float structs, MethodInfo NULL); the bridge path stays as the fallback.
+        var NF = null;
+        try {
+          var core = I.domain.assembly("UnityEngine.CoreModule").image;
+          var RTk = core.class("UnityEngine.RectTransform"), TRk = core.class("UnityEngine.Transform"), COk = core.class("UnityEngine.Component"),
+              GOk = core.class("UnityEngine.GameObject"), OBk = core.class("UnityEngine.Object");
+          var V2 = ["float", "float"], V3 = ["float", "float", "float"], R4 = ["float", "float", "float", "float"];
+          var nf = function (k, n, ret, args) { var mm = k.method(n, args.length); return new NativeFunction(mm.virtualAddress, ret, ["pointer"].concat(args, ["pointer"])); };
+          NF = { get_sizeDelta: nf(RTk, "get_sizeDelta", V2, []), set_sizeDelta: nf(RTk, "set_sizeDelta", "void", [V2]),
+                 get_anchoredPosition: nf(RTk, "get_anchoredPosition", V2, []), set_anchoredPosition: nf(RTk, "set_anchoredPosition", "void", [V2]),
+                 get_pivot: nf(RTk, "get_pivot", V2, []), rect: nf(RTk, "get_rect", R4, []), pos: nf(TRk, "get_position", V3, []),
+                 lossy: nf(TRk, "get_lossyScale", V3, []), parent: nf(TRk, "get_parent", "pointer", []), gobj: nf(COk, "get_gameObject", "pointer", []),
+                 activeSelf: nf(GOk, "get_activeSelf", "uint8", []), name: nf(OBk, "get_name", "pointer", []) };
+          alog("direct Unity calls ready");
+        } catch (e) { NF = null; alog("direct Unity calls not available (bridge calls instead): " + e); }
+        function H(t) { return t instanceof NativePointer ? t : t.handle; }
         function go(t) { return t.method("get_gameObject").invoke(); }
-        function nm(t) { return go(t).method("get_name").invoke().content || ""; }
-        function act(t) { return !!go(t).method("get_activeSelf").invoke(); }
-        function getx(t, m) { return t.method(m).invoke().field("x").value; }
-        function setx(t, g, s, x) { var v = t.method(g).invoke(); v.field("x").value = x; t.method(s).invoke(v); }
+        function nm(t) {
+          if (NF) { var s0 = NF.name(NF.gobj(H(t), NULL), NULL); return s0.isNull() ? "" : s0.add(0x14).readUtf16String(s0.add(0x10).readS32()); }
+          return go(t).method("get_name").invoke().content || "";
+        }
+        function act(t) { return NF ? !!NF.activeSelf(NF.gobj(H(t), NULL), NULL) : !!go(t).method("get_activeSelf").invoke(); }
+        function getx(t, m) { return NF ? NF[m](H(t), NULL)[0] : t.method(m).invoke().field("x").value; }
+        function setx(t, g, s, x) {
+          if (NF) { var v = NF[g](H(t), NULL); NF[s](H(t), [x, v[1]], NULL); return; }
+          var v2 = t.method(g).invoke(); v2.field("x").value = x; t.method(s).invoke(v2);
+        }
         function baseline(t, g, tag) {        // the game's own value for this transform, even if we already moved it
           var k = t.handle + tag, cur = getx(t, g), m = mine[k];
           return (m && Math.abs(cur - m.wrote) < 0.01) ? m.orig : cur;
         }
         function put(t, g, s, tag, orig, x) { setx(t, g, s, x); mine[t.handle + tag] = { orig: orig, wrote: x }; }
-        function parentIs(t, p) { try { return t.method("get_parent").invoke().handle.equals(p.handle); } catch (e) { return false; } }
+        function parentIs(t, p) { try { return (NF ? NF.parent(H(t), NULL) : t.method("get_parent").invoke().handle).equals(H(p)); } catch (e) { return false; } }
         function fix(m) {
           var self = m.field("_selfRectTransform").value; if (!BARS[nm(self)]) return;
           // no segment-filled flash at all (tester 10-04): its width is (cost - before) * _gaugeOneUnitWidth everywhere
@@ -5180,6 +5206,7 @@ setTimeout(function () {
           if (!(L >= 0 && L < addW / 2 && T >= -2 && T < addW / 4)) { L = 0; T = 0; }
           // world-x extent of a rect: [left, right], scale
           function wx(t) {
+            if (NF) { var r4 = NF.rect(H(t), NULL), sx = NF.lossy(H(t), NULL)[0], lx = NF.pos(H(t), NULL)[0] + r4[0] * sx; return { l: lx, r: lx + r4[2] * sx, s: sx }; }
             var rc = t.method("get_rect").invoke(), p = t.method("get_position").invoke().field("x").value,
                 sc = t.method("get_lossyScale").invoke().field("x").value, l = p + rc.field("m_XMin").value * sc;
             return { l: l, r: l + rc.field("m_Width").value * sc, s: sc };
@@ -5320,6 +5347,7 @@ setTimeout(function () {
   }
   setTimeout(install, 25000);
 })();
+// <<< port:atb_spacing.js
 
 // ---- ffec-lbskip (phone, 11-04): limit break / boss skill skip and speed-up, and the in-battle movie skip. The speed-up
 // and movie skip are Reunion's (its PC core, "lbskip" / "movieskip"); the skip is the phone's own. Solo fights only
