@@ -10934,6 +10934,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
 })();
 // <<< port:bridge_cache.js
 
+
 // ---- ffec-mods-tab (11-03): a "Mods" tab in the game's own Settings window, its switches the game's own. Each switch
 // writes its key to ffec-features.json (the file every mod here reads; a key that isn't there means on).
 // How (settings probes, 11-03; Command.OutGame.Option): the window's tabs come from the OptionContentType[] handed to
@@ -10996,7 +10997,7 @@ if (!globalThis.__portIl2Cpp) globalThis.__portIl2Cpp = function () { var o = Ob
     { grp: "Battle", key: "swaptime", kind: "stepper", st: SWAPT, title: "Battle Speed", sub: true, label: "Character swap speed",
       desc: "Solo fights: x1 is the game's own swap. Higher, the next character can act and swap sooner." },
     { grp: "Battle", key: "atbeven", title: "Battle HUD", label: "Improve ATB bar spacing",
-      desc: "Extra ATB segments are as wide as the normal ones." },
+      desc: "Extra ATB segments are as wide as the normal ones. Slight swap delay." },
     { grp: "Battle", key: "iconrows", title: "Battle HUD", sub: true, label: "Improve buff/debuff icon layout",
       desc: "Every buff, debuff and status icon at once, 7 to a row, up to 3 rows." },
     { grp: "Battle", key: "bufftimers", title: "Battle HUD", sub: true, label: "Buff/debuff countdown timers",
