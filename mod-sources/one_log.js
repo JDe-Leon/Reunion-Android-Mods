@@ -31,6 +31,21 @@
         var w0 = new File(PATH, "wb"); w0.write(keep.slice(nl + 1).buffer); w0.close(); }
       else f0.close();
     } catch (e) {}
+    // ---- the old per-mod files go here: a mod that still writes ffec-gadget.log / ffec-reunionpc.log / ffec-pcskips.log
+    // (11-28: Jabro's server-built Home music box and Home wisp do) writes these lines instead - the files were deleted 30 s in
+    // and everything logged after that was lost. Frida's File is wrapped once, before any mod runs; other paths untouched.
+    var redirected = false;
+    try {
+      var F0 = File, OLD = /\/ffec\/ffec-(gadget|reunionpc|pcskips)\.log$/;
+      var FR = function (p, m) { if (typeof p === "string" && OLD.test(p)) p = PATH; return new F0(p, m); };
+      Object.getOwnPropertyNames(F0).forEach(function (k) {
+        if (k === "length" || k === "name" || k === "prototype" || k === "caller" || k === "arguments") return;
+        try { var v = F0[k]; FR[k] = typeof v === "function" ? v.bind(F0) : v; } catch (e) {}
+      });
+      FR.prototype = F0.prototype;
+      globalThis.File = FR;
+      redirected = globalThis.File === FR;
+    } catch (e) {}
     // the previous launch's start (its header), before this one's is written
     var prevStart = null;
     try { var t0 = readText(PATH) || "", hi = t0.lastIndexOf("========== "); if (hi >= 0) { var m0 = /========== (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)/.exec(t0.substr(hi, 60)); if (m0) prevStart = new Date(m0[1] + "T" + m0[2] + "Z"); } } catch (e) {}
@@ -46,6 +61,7 @@
          ", pid " + pid + ", Frida " + (typeof Frida !== "undefined" ? Frida.version : "?"));
     var up = readText(GD + "/ffec-update.log");
     if (up) { var ul = up.replace(/\s+$/, "").split("\n"); line("[loader] " + ul[ul.length - 1].replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /, "")); }
+    line(redirected ? "[log] mods writing the old per-mod files (ffec-gadget.log etc.) write here" : "[log] ! old per-mod files NOT redirected: their lines go to the old files (deleted 30 s in)");
     var ft = readText(GD + "/ffec-features.json");
     line("[settings] " + (ft ? ft.replace(/^\uFEFF/, "").replace(/\s+/g, " ") : "(none saved: defaults)"));
 
