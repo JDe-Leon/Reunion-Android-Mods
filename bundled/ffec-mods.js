@@ -6734,6 +6734,7 @@ setTimeout(function () {
   }
   setTimeout(install, 20000);
 })();
+// >>> port:home_music.js
 // ---- ffec-home-music (phone, 11-18; built from the PC source by tools/android-home-music.py): a music box on the Home screen. The menus outside battle play the cue
 // "bgm_ff7_087" (Command.Constant.CriCueNameDefaultOutGameBgm; Highwind and the Guild screen have their own), so the
 // pick plays on Home and on every screen that shares that song.
@@ -7444,6 +7445,8 @@ setTimeout(function () {
   read();
   setTimeout(install, 22000);
 })();
+// <<< port:home_music.js
+// >>> port:home_wisp.js
 // ---- ffec-home-wisp (phone, built from the PC source by tools/android-home-wisp.py; owner 2026-11-28, untested first cut): a wisp that floats around the Home screen; tap it for a
 // reward. The SERVER decides everything (ec_wisp.py, /ec/wisp on the game host): when one is up, whether it is rare,
 // what it gives (sent to the gift box). This mod only draws it and reports the tap.
@@ -7770,6 +7773,7 @@ setTimeout(function () {
   }
   setTimeout(install, 22000);
 })();
+// <<< port:home_wisp.js
 // ---- ffec-max-damage (11-03): the Max Damage Challenge (and other solo fights the game sends to a battle server)
 // fought on the phone itself, as Reunion's PC core does. Our servers have no battle server for them: the game asks for
 // a solo room (/api/pvt/room/solo/create), the server refuses, and the game shows "Under maintenance".

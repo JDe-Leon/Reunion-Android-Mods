@@ -1,4 +1,4 @@
-// ---- ffec-home-music (phone, 11-18): a music box on the Home screen. The menus outside battle play the cue
+// ---- ffec-home-music (phone, 11-18; built from the PC source by tools/android-home-music.py): a music box on the Home screen. The menus outside battle play the cue
 // "bgm_ff7_087" (Command.Constant.CriCueNameDefaultOutGameBgm; Highwind and the Guild screen have their own), so the
 // pick plays on Home and on every screen that shares that song.
 //  - Audio (the approach of Ed's Reawakened ffec-home-music, written anew here): every play request of the BGM player
@@ -11,20 +11,30 @@
 //    (DropdownOption.DisplayType.Up = 1). Entries: Game default, Silence, then 11 sets (a greyed heading each) with
 //    their 286 tracks (dc_079, a 4-second sound, left out 11-24); the small label shows the code, the big one the title. Track list: Ed's tools/home_music.py (the game's asset list,
 //    revision 368). Tested 11-18 on a OnePlus 8 Pro: list, scrolling, picks switch the music at once.
+//  - Controls (11-28): a row above the box - prev, play/pause (CriAtomSource.Pause), next, shuffle (on: next and loop
+//    all pick a random track, prev goes back through the ones played), loop (one = the track repeats; all = the next
+//    track after "homemusicplaysecs", default 180 - BGM cues loop forever and the sound bank gives no length),
+//    and the game's own BGM volume -/+ (OptionSaveController Sound + AudioManager.SetUserVolumeSettings, as the
+//    Options screen does). Icons: white 64px PNGs drawn by scratch gen.py (embedded below as base64), loaded into
+//    Texture2D (ImageConversion.LoadImage) on RawImages and tinted - play/pause and loop one/all swap, shuffle lights up.
+//    The closed box's label: code, then the title in its own column, rect stretched (11-28).
 // ON unless "homemusic": false in ffec-features.json; the pick is "homemusictrack" ("" game's own, "mute", a cue).
 // Logged as [home-music].
 (function () {
+  // loaded once: from Reunion's mod list, or by the patched Mods menu file if the list was written without it
+  if (globalThis.__ffecHomeMusic) return;
+  globalThis.__ffecHomeMusic = true;
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
-  var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
+  var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
   var nlog = 0;
-  function wlog(s) { if (nlog++ > 400) return; try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [home-music] " + s + "\n"); f.close(); } catch (e) {} }
+  function wlog(s) { if (nlog++ > 400) return; if (typeof globalThis.ffecLog === "function") { try { globalThis.ffecLog("[home-music] " + s); return; } catch (e) {} } try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [home-music] " + s + "\n"); f.close(); } catch (e) {} }
   var HOME = "bgm_ff7_087";
   var SETS = [["ff7","Final Fantasy VII",["001","002","003","004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","024","025","026","027","028","029","032","034","035","036","037","039","040","041","042","043","044","045","046","047","048","049","050","051","053","054","057","058","060","061","062","063","064","065","066","067","068","069","070","072","073","074","075","076","078","082","083","086","087"]],["cc","Crisis Core",["004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","025","026","027","028","029","030","032","033","034","035","036","037","038","040","041","042","043","044","045","046","047","050","052","053"]],["bc","Before Crisis",["001","002","003","004","005","006","007","008","009"]],["dc","Dirge of Cerberus",["001","008","010","012","014","016","018","019","020","021","022","023","024","025","026","027","033","034","036","037","038","040","041","042","043","052","053","060","062","064","066","067","068","070","071","072","073","075"]],["fs","The First Soldier",["002","003","004","005","006","007","008","009","010","011","012","013","014","016","017","019","020","021","022","023","024","026","027","028","029","030","031","032"]],["fs2","The First Soldier (2)",["001","002","003","004","005","006","007","008","009","010","011","012","013","014"]],["ev","Ever Crisis events",["001","002","003","004","006","007","009","010","012","014","015","017","018","020","021","023","024","025","026","027","028","029","030","031","032","034","035","036","037","038","039","040","041","044","045","046","047","048","050","051","052","053","054","055","056","057","058","059","063","064","065","066","067","071","072","074","078","079","080","081","082","083","084","086"]],["r01","Remake (r01)",["006","050","051","052","056","059","084","096","108","122","146","147"]],["r01i","Remake Intermission (r01i)",["03"]],["r01p","Remake (r01p)",["074"]],["r02","Rebirth (r02)",["021","074","151"]]];
   // track titles (Nyx's list ff7ec-bgm-ids.xlsx, Ed's audio-matched titles, battle-data matches, bgm-work audio matches); a track missing here shows "SET NNN"
   var TITLES = {"bc_001":"Theme of Turks (BC-FFVII-Version)","bc_002":"Mission","bc_003":"Survive","bc_004":"Secret Action","bc_005":"Theme of Elfe","bc_006":"Black Beat","bc_007":"Desperate Crisis","bc_008":"Last Labyrinth","bc_009":"Rebirth","cc_004":"First Mission (from FFVII 'Opening - Bombing Mission')","cc_005":"Mako City","cc_006":"Vigilant Night","cc_007":"Encounter","cc_008":"CRISIS CORE Theme - Dreams and Honor","cc_009":"Last Order-Crisis Mix (from LAST ORDER FFVII)","cc_010":"The Terrible Truth","cc_011":"Roaming in the Afternoon Sun","cc_012":"Conflict","cc_013":"The Iron Beast","cc_014":"CRISIS CORE Theme - Under the Apple Tree","cc_015":"The Summoned (from FFVII 'Fight on!')","cc_016":"Burden to Bear","cc_017":"Timely Ambush (from FFVII 'Let the Battles Begin!')","cc_018":"Dark Suits (from FFVII 'Turks' Theme')","cc_019":"Pipes and Steel (from LAST ORDER FFVII)","cc_020":"Combat","cc_021":"CRISIS CORE Theme - The Scars That Remain","cc_022":"A Flower Blooming in the Slums (from FFVII 'Aerith's Theme')","cc_023":"Eyes the Color of the Sky","cc_025":"Anguish","cc_026":"March Through Harsh Terrain (from LAST ORDER FFVII)","cc_027":"A Moment of Camaraderie","cc_028":"Black Wing Unfurled","cc_029":"CRISIS CORE Theme - True Motives","cc_030":"No Honor Remains","cc_032":"Where Light Does Not Reach","cc_033":"New Developments","cc_034":"Mako Monopoly (from FFVII 'Shinra Company')","cc_035":"CRISIS CORE Theme - New Assignment","cc_036":"The Shrouded Village (from FFVII 'Heart of Anxiety')","cc_037":"Parting of Ways","cc_038":"The Ominous Mansion","cc_040":"Prelude to Destruction","cc_041":"Vengeance on the World (from FFVII 'One-Winged Angel')","cc_042":"Night of Seclusion","cc_043":"Duty and Friendship","cc_044":"CRISIS CORE Theme - Blazing Through the Battlefield","cc_045":"Escape into the Wasteland","cc_046":"Resolution","cc_047":"Wandering under the Moonlight","cc_050":"The Planet Has Become My Guardian","cc_052":"The Price of Freedom","cc_053":"Living Legacy","dc_001":"Flicker","dc_008":"Azul the Cerulean","dc_010":"Abhorrence Whirls","dc_012":"Undulation","dc_014":"Ten Year Reunion","dc_016":"Fight Tune \"Killing One Another\"","dc_018":"Memories with Lucrecia","dc_019":"Sneaky Cait Sith","dc_020":"Darkness","dc_021":"Lifestream","dc_022":"Rosso the Crimson","dc_023":"Mysterious Ninja","dc_024":"Ninja Girl of Wutai","dc_025":"Sudden Parting","dc_026":"Discovery in Sadness","dc_027":"A Proposal","dc_033":"Fight Tune \"Crimson Impact\"","dc_034":"Under a Full Moon","dc_036":"Transformation into Chaos","dc_037":"Splinter of Sadness","dc_038":"Deep Darkness of Shinra","dc_040":"Forgotten Tears","dc_041":"Fight Tune \"Messenger of the Dark\"","dc_042":"Awakening","dc_043":"Fight Tune \"The Immaculate\"","dc_052":"First Encounters","dc_053":"Dark Feelings","dc_060":"Bad Feeling","dc_062":"Immaculate Frenzy","dc_064":"Meeting in the Rain","dc_066":"Lucrecia's Research","dc_067":"Flying High","dc_068":"Pure Stream","dc_070":"Central Complex","dc_071":"Uncontrollable Darkness","dc_072":"True Beast","dc_073":"Crumbling Mind","dc_075":"Redeem the World","ff7_001":"The Prelude","ff7_002":"Opening - Bombing Mission","ff7_003":"Mako Reactor","ff7_004":"Anxiety","ff7_005":"Tifa's Theme","ff7_006":"Barret's Theme","ff7_007":"Hurry!","ff7_008":"Lurking in the Darkness","ff7_009":"Shinra, Inc","ff7_010":"Let the Battles Begin!","ff7_011":"Fanfare","ff7_012":"Flowers Blooming in the Church","ff7_013":"Turks' Theme","ff7_014":"Under the Rotting Pizza","ff7_015":"The Oppressed","ff7_016":"Honeybee Inn","ff7_017":"Who...Are You?","ff7_018":"Don of the Slums","ff7_019":"Infiltrating Shinra","ff7_020":"Fight On!","ff7_021":"Red XIII's Theme","ff7_022":"The Chase","ff7_023":"Dear to the Heart","ff7_024":"Main Theme of Final Fantasy VII","ff7_025":"On Our Way","ff7_026":"Good Night, Until Tomorrow","ff7_027":"On That Day, Five Years Ago","ff7_028":"Farm Boy","ff7_029":"Waltz de Chocobo","ff7_032":"In Search of the Man in Black","ff7_034":"Rufus' Welcoming Ceremony","ff7_035":"It's Hard to Stand on Both Feet!","ff7_036":"Trail of Blood","ff7_037":"J-E-N-O-V-A","ff7_039":"Costa del Sol","ff7_040":"Mark of a Traitor","ff7_041":"Mining Town","ff7_042":"Gold Saucer","ff7_043":"Cait Sith's Theme","ff7_044":"Desert Wasteland","ff7_045":"Cosmo Canyon","ff7_046":"Lifestream","ff7_047":"The Great Warrior","ff7_048":"Descendant of Shinobi","ff7_049":"Those Chosen by the Planet","ff7_050":"The Nightmare Begins","ff7_051":"Cid's Theme","ff7_053":"Wutai","ff7_054":"Stolen Materia","ff7_057":"Jackpot!","ff7_058":"Tango of Tears","ff7_060":"Words Drowned by Fireworks","ff7_061":"Forested Temple","ff7_062":"Listen to the Cries of the Planet","ff7_063":"Aerith's Theme","ff7_064":"Buried in Snow","ff7_065":"The North Cave","ff7_066":"Reunion","ff7_067":"Who... Am I?","ff7_068":"Shinra's Full-Scale Assault","ff7_069":"Attack of the Weapon","ff7_070":"The Highwind Takes to the Skies","ff7_072":"Provincial Town","ff7_073":"From the Edge of Despair","ff7_074":"Other Side of the Mountain","ff7_075":"Hurry Up!","ff7_076":"Launching a Dream into Space","ff7_078":"Open Your Heart","ff7_082":"Birth of a God","ff7_083":"One-Winged Angel","ff7_087":"FF7 Ever Crisis Title Theme","fs_002":"Battle Theme","fs_003":"Boss Battle Theme 1","fs_004":"Team Glenn","fs2_005":"The First Soldier Episode II Battle Theme","fs2_006":"The First Soldier Episode II Boss Battle Theme","fs2_007":"Blademaster Masamune","fs2_009":"Demon Masamune","fs2_011":"Spirit Demon Masamune","fs2_014":"Revenant Mother Alissa - JENOVA","fs_014":"Boss Battle Theme 2","fs_029":"Boss Battle Theme 3","ev_002":"A Resonant Waltz Battle","ev_009":"A Holiday Battle","ev_059":"The All Knowing Slime and the Thespian Soldier","ev_067":"Lightning Battle","ev_072":"2B & Pod 042 Battle","ev_086":"Ultimate Weapon Majeure Battle","ev_041":"Kefka EX Battle","r01_052":"Odin Battle","ff7_086":"Those Chosen by the Planet - Bell Only","fs_007":"The Rhadore Archipelago","fs_013":"The Professor","fs_011":"Observable Conclusions","fs_010":"Just Run!","fs_009":"The Orchard","fs_008":"A Total Lie","fs_006":"Rosen's Theme","fs_005":"Alone","fs_016":"Flow of Mana","fs_012":"Padapili Sea Cave","fs_019":"Rhadore - Main Island","fs_017":"Logues Ruins","fs_020":"Rhadoran Pursuit","fs_023":"One-Winged","fs_022":"Sunsin Cave","fs_026":"Cawpine Caverns","fs_021":"Battle Theme 2","fs_024":"Cries of the Planet","fs_027":"Grastia Path","fs_030":"Hanaja Hill","fs_032":"Buno D'rhad","fs_031":"Becoming a Hero","ev_001":"Pumpkin Fest","ev_014":"Happy New Year","ev_015":"Chocobo Theme Celebration","ev_029":"Knights of Judgment - Project Zero Remnant","ev_044":"Beach Festival","ev_045":"The Cetra's Story - Birth of the Destroyer","fs2_001":"The Forbidden Land","fs2_003":"Return","fs2_004":"The Looming Trials","fs2_008":"To Robio","fs2_010":"Memories of the Land","fs2_012":"The Abandoned Palace Gardens","fs2_013":"Scarlet Pavilion of Igara","fs_028":"Flames of Shinra Opposition","r02_074":"Sealed Memory","r01_006":"Mako Reactor 1 - Battle Edit","r01_050":"Tightrope","r01_051":"Maze of Scrap Metal","r01_056":"The Airbuster","r01_059":"The Turks: Reno","r01_084":"Hell House","r01_096":"Abzu","r01_108":"Eligor","r01_122":"Infinity's End","r01_146":"Rufus Shinra","r01_147":"The Arsenal","r01i_03":"Descendant of Shinobi - Battle Edit","ev_003":"A Place to Call Home","ev_004":"Fanfare (FFIX)","ev_006":"Beyond the Twilight","ev_007":"Black Waltz","ev_036":"Battle (FFVI)","ev_037":"Kefka","ev_038":"Terra's Theme","ev_039":"Searching for Friends","ev_046":"The Decisive Battle","ev_065":"The Promise","ev_066":"The Sunleth Waterscape","ev_081":"Separate Paths","ev_082":"Prelude to Final Fantasy XIII","ev_083":"Lightning's Theme","ev_084":"Sustained by Hate","ev_074":"For the Reunion","ev_079":"Divinity II","ev_080":"Advent - One-Winged Angel","ev_010":"Midnight Rendezvous","ev_023":"High Five","ev_024":"An Unforgettable Night","ev_057":"Let the Battles Begin! -Remake-","ev_021":"Materia Guardian","ev_058":"Battle Square - Musclehead Colosseum"};
   // the dropdown's entries: { label, cue ("" game's own, "mute", a cue; null = a set heading) }
   // 11-19: "Random" = a different track each time the home song starts (and again on picking Random)
-  var ENTRIES = [{ label: "Game default", cue: "" }, { label: "Silence", cue: "mute" }, { label: "Random", cue: "random" }];
+  var ENTRIES = [{ label: "Game default", cue: "" }, { label: "Silence", cue: "mute" }, { label: "Random", cue: "random" }, { label: "Hide Music Menu", cue: "hide" }];
   SETS.forEach(function (s) {
     ENTRIES.push({ label: "— " + s[1] + " —", cue: null });
     // the list shows a track's title (its code when it has none); the closed box shows the code and the title apart, below.
@@ -44,7 +54,29 @@
       on = j.homemusic !== false;
       var v = typeof j.homemusictrack === "string" ? j.homemusictrack : "";
       pick = v === "mute" || v === "random" || /^bgm_[a-z0-9_]+$/.test(v) ? v : "";
+      loopAll = j.homemusicloop === "all";
+      shuffleOn = j.homemusicshuffle === true;
+      if (typeof j.homemusicplaysecs === "number" && j.homemusicplaysecs >= 30 && j.homemusicplaysecs <= 1800) playSecs = j.homemusicplaysecs;
     } catch (e) {}
+  }
+  // 11-28 track controls: "homemusicloop" "one" (default: the track repeats, as the game does) or "all" (the next track
+  // when this one has played through: the cue's own length when the sound bank gives one, else "homemusicplaysecs",
+  // default 180 - the game's BGM cues loop forever, so most have no length)
+  var loopAll = false, playSecs = 180, shuffleOn = false;   // "homemusicshuffle": true = shuffle on
+  // the controls' icons (white on transparent, 64x64 PNG)
+  var ICONS = {"play":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA60lEQVR42u3aQQ3CQBAF0EqohEpAAhIqAQlIqAMkIAEJSEACEiqhLIdJeuDYLtvMm2QMvGTav7PbLcvSZe4OAAAAAAAAAAAAAAAAADbqR+khM8C35tJTZoCod+lzZoCoe+k+M0CMxTUzQNSz9CkzQNSthbH4J0CMxZgZYD0WQ2aAqCk7QPXs0CJAVJVI3TJAlezQOkDUa6+xOArAbtnhaAAxFpfMAJtG6iMDrLNDnxkgssMIwAj4CPoNCkKisMOQ47CFiJWYpai1uIsRV2MuR12PeyDhiYxHUp7JAQAAAAAAAAAAAAAAAMCv/gBkXx3l1mmYbgAAAABJRU5ErkJggg==","pause":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAiElEQVR42u3aMQoAIQwEwDz1/t/4hJyFhY1yHEgKJ7BdWMLUicyMmxMAAAAAAAAAAAAAAAAAAOB/np6W62ljp6rvOMDu2Pnoqr7jAF+nqg8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4EHCi4wnKQAAAAAAAAAAAAAAAAC4KS8lj5on7VQ8ZAAAAABJRU5ErkJggg==","next":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA80lEQVR42u3aUQ3CMBDG8UqYBCQgAQlIQUIdIGUSkIAEJCChuz1csodlDEq69L7/Jfe+/LJ1X69NpZSk3AkAAAAAAAAAAAAAAAAAAACA/T1aDwc8cC7rlVsDzPW2vjUG2KrmAF4P65MygL8NWRnA62l9VgZYLkqDMsBcL+uLMoDX/Y9vQ5cAvkhelQG8agNU9wC1ASoEQE2ACgXwS4AKB/BtgAoLsDdAhQf4FKAkALYClBTAWoACgE+ARZDfIEGIKMxmiO0wAxFGYgxFGYtzMMLRGIejHI8fCiB9QUL+igy3xAAAAAAAAAAAAAAAAAAAAHruCQ3BwgMrK7cVAAAAAElFTkSuQmCC","prev":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA/klEQVR42u3aXRHCMAzA8UqYhElAAhImZRLqAClIQAISkICEkD3sjocx1tLbSPLPXZ57/fWWpR9JRFLkTAAAAAAAAAAAAAAAAAAAAACUZZblyAdMpNO87g2wFntOftR81o5rGaDXvP06rlWA/LbqoQBOmveW41oB6FaKrnuAs+ZDtoUrgGnVL1IWbgCGD0XOPcDc0NSGaYCxctXNAyw1NGEAcoNVNwnwraFxC7C1oXEJUNLQuAKoaWjcAAyNixwAfAIUQX6DNEK0wmyG2A5zIMKRGIeiHItzMcLVWECA8JejXI/LHz2QCP9EhldiAAAAAAAAAAAAAAAAAAAAVvMFUtjCA6WS+swAAAAASUVORK5CYII=","shuffle":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABRUlEQVR42u2ayxHDIAxEXUJKcAkpKSVQgjtxKZSQUiiB4IOvICQlsbyrGZ3iGZNnVujDUmtdkH0hAAIgAAIgAAIgAAIgAAII4XvzBzKAw97Nn8gADivNX8gATjNLIjoAsyTuAMAkidEDa/NN4atiMZJ3jWxaEqMFlaqzMgnB8i6TJHo/bsaF5AkAufqaWBLfBHBYEiwiVX9zAeCxLUdS8Nz67hKYDYK7Qgq5E8z+HgQ1niekkBTAfn4Mao6yIpCC9LmQiZDky2Zl0AyTCvf+YDIcm2GKod4W12z9kOVwcs4XQjZEJBlerjduiY0SndmaIWRPMDlsfQKgBIICgA6C0McgfCIEnQpDF0Pw5fDtGiLQLTH4pih8Wxx+MAI/GoMfjnI8zgsSvCLDS1K8JncxDzcX4FVZAiAAAiAAAiAAAiAAAriofwAQsnvvwajjnwAAAABJRU5ErkJggg==","repeat":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABOUlEQVR42u3aYQ2EMAwF4ElAAhKQgJRJmZNJOAlIQMJJOAk9loyEEI5cuKN7W1+T/l++ZKMtdSLiLKcjAAEIQAACEIAABCAAAeAzWgdIMS/ZWQZI8VxysAyQ4rWktwywRrAOkOLxy7tw9TB91tfMs5jzmVQA+nwH0SKdadQACIIdngBGAYpegcnSIxju+B7X9BlEAihSCCEArKXwth4xcwXWZmhfj7yuINQGsG2H/3KOmgDiHeeoCcARgAAEIAABKgGIVgG6XKxIywCfStAhl6nSOoA7aEL8wZywaYBvJkTNA3R5GCEWAfrNYycnw4o7cyoFMIL+F1AB8OAjcQJYvgJqIzGUR3CfakNRlM8gzIZIsA7gCpXCcDtC2s0Q5JKUZjsMvSUWrQNwVZYABCAAAQhAAAIQgADg+QYDeVfhz2nkigAAAABJRU5ErkJggg==","repeat1":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABbklEQVR42u3a0Q2EIAwGYEZwBEZwBEdxFDZhBEdwBEe4ERyBkwSTC1FPUEulf5O+XsgXaQuHcs4pyakAAAAAAAAAAAAAAAAAAPZppQP4mJZsJAP4+CzZSgbwMS/ZSwZYw0gH8DFcqQu5i9FBnzKPYgprIgHQYQ9yC7+mjgLAON7RA0AoQNEtMGYWNhvyVUXQ3NCPdWhfa9g3tcGrAGani2j3kkEoF6ALc/zRZ5w6Cv/OI6y3gD1ZyFIOQ/E8MucgUADohEqechy+oxYVA5gzAOwDxbjIFhgOvgrqbkRaBHW0R8UBnGlrAAAAAOoAsFIBmjCsuJoB9kbQNpr1qwVQG4eQfmO6+/cbU+JhiBXAmRuip6/JiwM00aWGKAC98QlvLebJHEsBdEz/FyAB6JlfiQNA8hYguxLjUgTjJLsU5dIG2bwQMdIBVOYoXN0zudTDUJXvBFOOw1U/lLTSAfBUFgAAAAAAAAAAAAAAAMzzC81uu8p3VDU/AAAAAElFTkSuQmCC","voldown":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA2UlEQVR42u3aQQ3CQBAF0EpAAhKQgAQkIAEJdYAEJCABCZWABCQM23CAAIdCYJPuvJ/MtYeXTpud2S4iuszVAQAAAAAAAAAAAAAAAACAunXICrAsNcQt6QDWpS5xTyqAXbwmBcCi1DHep3mA1UO/pwPYPPV7KoB9TEtzAGO/n2J6mgIY+/0cn6UZgG18l9kADPGfzAYgAAAAUBOg/8Gz+zkDVHvDAAAA4CPoNwgAgMOQ47CBiJGYoaixuMWI1ZjlqPW4CxKuyLgkBQAAAAAAAAAAAAAAAADN1xXchQhZGi1u8wAAAABJRU5ErkJggg==","volup":"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA50lEQVR42u3aXQ3CMBQG0ElAAhKQgAQkIAEJdYAEJCABCZOABCRctvAAgT2sZCysPV9y35Y2Odnd0p8mIpqaqwEAAAAAAAAAAAAAAAAAAPPWqVaAdVdtPFIdwLarWzxTFcAhPlMFwKqrcwyneIDNS79XB7B76/eqAI4xLsUB9P1+ifEpCqDv92vkJXeONDBG+geAfXyX3Hkmf5PGPtjGb7IYgAAAAMCcAGmCsdOSAWZ7wwAAAOAj6DcIAIDFkOWwDRFbYjZFbYs7GHE05nDU8bgLEq7IuCQFAAAAAAAAAAAAAAAAAMXXHeyqThUYp9jBAAAAAElFTkSuQmCC"};
+  var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function unb64(t) {
+    var out = [], buf = 0, n = 0;
+    for (var i = 0; i < t.length; i++) { var c = B64.indexOf(t.charAt(i)); if (c < 0) continue; buf = (buf << 6) | c; n += 6; if (n >= 8) { n -= 8; out.push((buf >> n) & 255); } }
+    return out;
+  }
+  function saveKey(k, v) {
+    var j = null;
+    for (var i = 0; i < 3 && j === null; i++) { try { j = JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) {} }
+    if (j === null) { wlog("NOT saved " + k + " (features file unreadable)"); return false; }
+    j[k] = v;
+    try { var f = new File(FF, "w"); f.write(JSON.stringify(j, null, 2)); f.close(); readAt = 0; read(); return true; } catch (e) { wlog("! save " + k + ": " + e); return false; }
   }
   // Random: the rolled track (a different one from the last roll)
   var randCue = "";
@@ -53,7 +85,16 @@
     randCue = all[Math.floor(Math.random() * all.length)].cue;
     return randCue;
   }
-  function choice() { read(); return on ? pick : ""; }
+  // write homemusic on/off: hides/shows the box only; the chosen song keeps playing either way
+  function setOn(v) {
+    var j = null;
+    for (var i = 0; i < 3 && j === null; i++) { try { j = JSON.parse(File.readAllText(FF).replace(/^\uFEFF/, "")); } catch (e) {} }
+    if (j === null) { wlog("NOT saved (features file unreadable)"); return; }
+    j.homemusic = v;
+    try { var f = new File(FF, "w"); f.write(JSON.stringify(j, null, 2)); f.close(); on = v; readAt = Date.now(); wlog("box " + (v ? "shown" : "hidden") + " (homemusic=" + v + ")"); } catch (e) { wlog("! setOn: " + e); }
+  }
+  // the chosen song follows the pick, shown box or not: "Hide Music Menu" hides the box but keeps the song playing
+  function choice() { read(); return pick; }
   function save(v) {
     var j = null;
     for (var i = 0; i < 3 && j === null; i++) { try { j = JSON.parse(File.readAllText(FF).replace(/^﻿/, "")); } catch (e) {} }
@@ -125,6 +166,112 @@
           } catch (e) { wlog("! hook " + m.name + ": " + e); }
         });
         var PLAY7 = CRI.methods.filter(function (m) { return m.name === "Play" && m.parameters.length === 7 && m.parameters[1].name === "cueSheetName"; })[0];
+        // ================= track controls (11-28) =================
+        var paused = false, pauseAt = 0, pausedMs = 0, startedAt = Date.now(), lastPlaying = "", trackLen = -1;
+        var atomOf = function () { try { var a = src && src.field("_criAtomSource").value; return a && !a.isNull() ? a : null; } catch (e) { return null; } };
+        var setPause = function (v, why) {
+          if (v === paused) return;
+          var a = atomOf(); if (!a) return;
+          a.method("Pause", 1).invoke(!!v);
+          paused = !!v;
+          if (v) pauseAt = Date.now(); else pausedMs += Date.now() - pauseAt;
+          wlog((v ? "paused" : "resumed") + (why ? " (" + why + ")" : ""));
+        };
+        // a cue's length (ms) from its sound bank, -1 when it has none (looping BGM) or it can't be read
+        var ACB = null, GETACB = null, CUEINFO = null;
+        try {
+          I.domain.assemblies.forEach(function (a) { if (!ACB) try { ACB = a.image.tryClass("CriWare.CriAtomExAcb") || a.image.tryClass("CriAtomExAcb"); } catch (e) {} });
+          if (ACB) {
+            GETACB = ACB.method("GetAcb", 1);
+            var gci = ACB.methods.filter(function (m) { return m.name === "GetCueInfo" && m.parameterCount === 2 && m.parameters[0].type.name === "System.String"; })[0];
+            if (gci) CUEINFO = new NativeFunction(gci.virtualAddress, "uint8", ["pointer", "pointer", "pointer", "pointer"]);
+          }
+        } catch (e) { wlog("! cue lengths: " + e); }
+        var cueInfoBuf = Memory.alloc(0x100);
+        var lenOf = function (cue) {
+          if (!GETACB || !CUEINFO || !/^bgm_/.test(cue || "")) return -1;
+          try {
+            var acb = GETACB.invoke(mstr(cue)); if (!acb || acb.isNull()) return -1;
+            if (!CUEINFO(acb.handle, mstr(cue).handle, cueInfoBuf, NULL)) return -1;
+            var n = cueInfoBuf.add(0x18).readS64().toNumber();   // CriAtomEx.CueInfo.length (ms)
+            if (seen < 80) wlog("length " + cue + ": " + n + " ms");
+            return n > 1000 ? n : -1;
+          } catch (e) { wlog("! length " + cue + ": " + e); return -1; }
+        };
+        var TRACKS = function () { return ENTRIES.map(function (e, i) { return i; }).filter(function (i) { return /^bgm_/.test(ENTRIES[i].cue || ""); }); };
+        // the box's list follows a pick made by a button
+        var selectIn = function (cue) {
+          if (!box || !alive(box)) return;
+          for (var i = 0; i < ENTRIES.length; i++) if (ENTRIES[i].cue === cue && models[i]) { try { box.method("ChangeSelected").invoke(models[i]); } catch (e) {} break; }
+        };
+        var pickCue = function (cue, why) {
+          setPause(false, "new pick");
+          save(cue); live = null; startedAt = Date.now(); pausedMs = 0;
+          selectIn(cue); showSet(cue);
+          later(0, function () { showSet(cue); }, "labels");
+          wlog(why + " -> " + cue);
+        };
+        // shuffle on: next is a random track (not the one playing), prev goes back through the ones played
+        var hist = [];
+        var step = function (dir) {
+          var t = TRACKS(), cur = choice(); if (cur === "random") cur = randCue;
+          if (shuffleOn && dir < 0 && hist.length) { pickCue(hist.pop(), "previous (shuffle)"); return; }
+          if (shuffleOn && dir > 0) {
+            var c = cur; for (var k = 0; k < 20 && c === cur; k++) c = ENTRIES[t[Math.floor(Math.random() * t.length)]].cue;
+            if (/^bgm_/.test(cur || "")) { hist.push(cur); if (hist.length > 100) hist.shift(); }
+            pickCue(c, "next (shuffle)"); return;
+          }
+          var at = -1; for (var i = 0; i < t.length; i++) if (ENTRIES[t[i]].cue === cur) at = i;
+          var n = at < 0 ? (dir > 0 ? 0 : t.length - 1) : (at + dir + t.length) % t.length;
+          pickCue(ENTRIES[t[n]].cue, dir > 0 ? "next" : "previous");
+        };
+        // Loop all: the next track in the list, or a new roll when the pick is Random
+        var advance = function () {
+          if (choice() === "random") { setPause(false); randCue = ""; live = null; wlog("loop all: new random roll"); return; }
+          step(1);
+        };
+        var shuffle = function () { saveKey("homemusicshuffle", !shuffleOn); wlog("shuffle -> " + (shuffleOn ? "on" : "off")); };
+        // the game's own BGM volume (Options > Sound, 0-100): saved the way the Options screen saves it, then applied as
+        // its ApplyAudioManager does - AudioManager.SetUserVolumeSettings(bgmMute, bgm / 100, seVoiceMute, seVoice / 100)
+        var instOf = function (k) { for (var c = k; c; c = c.parent) { var m = c.tryMethod("get_Instance", 0); if (m) return m.invoke(); } return null; };
+        var OSC = img.tryClass("Command.OutGame.Option.OptionSaveController"), AM = img.tryClass("Command.AudioManager");
+        var soundNow = function () { try { var o = instOf(OSC); return o ? o.method("get_Sound").invoke() : null; } catch (e) { return null; } };
+        var bgmVol = function () { var s = soundNow(); if (!s) return null; try { return { vol: Number(s.method("get_BGMVolume").invoke()), mute: !!s.method("get_BGMMute").invoke() }; } catch (e) { return null; } };
+        // 11-28 (phones: vol -/+ reported dead on Android, no log): each step on its own, logged when it fails; the
+        // SetBgmVolume argument follows the method's own parameter type (Int64 on PC; an Int32 build would reject int64)
+        var volArg = function (m, v) { var t = ""; try { t = m.parameters[0].type.name; } catch (e) {} return /Int64|UInt64/.test(t) ? int64(v) : v; };
+        var volCopyLogged = false;
+        var setVol = function (d) {
+          var o = null, s = null;
+          try { o = instOf(OSC); s = o && o.method("get_Sound").invoke(); } catch (e) { wlog("! volume: settings: " + e); }
+          if (!s) { wlog("! volume: no option settings (OptionSaveController " + (OSC ? (o ? "has no Sound" : "has no instance") : "class not found") + ")"); return; }
+          var was = Number(s.method("get_BGMVolume").invoke());
+          var v = Math.max(0, Math.min(100, Math.round((was + d) / 10) * 10)), c = null, saved = false;
+          try {
+            // 11-28 (Android: OptionSettingSound.Clone is stripped - "couldn't find non-static method Clone"): a copy from
+            // Clone where the build has it, else a fresh default one with the current values copied in (CopyFrom), else the
+            // current settings object itself
+            var cl = s.tryMethod("Clone", 0);
+            if (cl) c = cl.invoke();
+            else {
+              var dflt = s.class.tryMethod("CreateDefaultOptionSettingSound", 0), cf = null;
+              if (dflt) { c = dflt.invoke(); cf = c.tryMethod("CopyFrom", 1); }
+              if (c && cf) cf.invoke(s);
+              else { c = s; }
+              if (!volCopyLogged) { volCopyLogged = true; wlog("volume: no Clone in this build - " + (c === s ? "changing the current settings" : "default settings + CopyFrom")); }
+            }
+            var sb = c.method("SetBgmVolume"); sb.invoke(volArg(sb, v));
+            if (v > 0) c.method("SetBgmMute").invoke(false);
+          } catch (e) { wlog("! volume: set " + was + " -> " + v + ": " + e); return; }
+          try { o.method("Save", 2).invoke(c, true); saved = true; } catch (e) { wlog("! volume: save: " + e); }
+          var am = null, applied = false;
+          try {
+            am = instOf(AM);
+            if (am) { am.method("SetUserVolumeSettings").invoke(!!c.method("get_BGMMute").invoke(), v / 100, !!c.method("get_SEVoiceMute").invoke(), Number(c.method("get_SEVoiceVolume").invoke()) / 100); applied = true; }
+          } catch (e) { wlog("! volume: apply (AudioManager): " + e); }
+          var now = null; try { var s2 = soundNow(); now = s2 ? Number(s2.method("get_BGMVolume").invoke()) : null; } catch (e) {}
+          wlog("BGM volume " + was + " -> " + v + (saved ? "" : " (not saved)") + (applied ? "" : am ? " (not applied)" : " (saved; applied on the next restart: no AudioManager)") + (now === v ? "" : " (reads back " + now + ")"));
+        };
         var tick = function () {
           if (!src) return;
           var pickNow = choice(), atom = null;
@@ -132,6 +279,14 @@
           if (pickNow === "random" && (live !== "random" || !randCue) && homeNow) { roll(); wlog("random -> " + randCue); try { showSet("random"); } catch (e) {} }
           var want = pickNow === "random" ? randCue : pickNow;
           try { atom = src.field("_criAtomSource").value; } catch (e) {}
+          // 11-28 controls: a pause holds only on Home's song (another screen's music is never left paused), and the
+          // play-through timer (Loop all) counts from the moment a track starts, less the time it was paused
+          if (paused && (!homeNow || want === "mute")) setPause(false, "left the home song");
+          if (playing !== lastPlaying) { lastPlaying = playing; startedAt = Date.now(); pausedMs = 0; trackLen = homeNow ? lenOf(playing) : -1; }
+          if (loopAll && homeNow && want && want !== "mute" && !paused && live === pickNow) {
+            var dur = trackLen > 0 ? trackLen : playSecs * 1000;
+            if (Date.now() - startedAt - pausedMs >= dur) { wlog("loop all: " + playing + " done after " + Math.round(dur / 1000) + "s"); startedAt = Date.now(); advance(); return; }
+          }
           if (atom && !atom.isNull()) {
             if (homeNow && want === "mute") {
               var v = Number(atom.method("get_volume").invoke());
@@ -162,6 +317,7 @@
         var CVK = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas");
         var CGK = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.CanvasGroup");
         var TMPK = I.domain.assembly("Unity.TextMeshPro").image.class("TMPro.TextMeshProUGUI");
+        var UIK = I.domain.assembly("UnityEngine.UI").image, RTK = core.class("UnityEngine.RectTransform");
         var INST = UOBJ.methods.filter(function (m) { return m.name === "Instantiate" && !m.isGeneric && m.parameterCount === 2 && m.parameters[1].type.name === "UnityEngine.Transform"; })[0];
         var DI = UOBJ.methods.filter(function (m) { return m.name === "DestroyImmediate" && m.parameterCount === 1; })[0];
         var kidsOf = function (go, k) { return go.method("GetComponentsInChildren").overload("System.Type", "System.Boolean").invoke(k.type.object, true); };
@@ -196,8 +352,21 @@
         var titleOf = function (cue) { return TITLES[(cue || "").replace(/^bgm_/, "")] || setOf(cue); };
         var showSet = function (cue) {
           var t = cue === "random" ? randCue : cue;
-          if (setLabel && alive(setLabel)) try { setLabel.method("set_text").invoke(I.string(titleOf(t))); } catch (e) {}
-          if (selLabel && alive(selLabel)) try { selLabel.method("set_text").invoke(I.string(codeOf(cue))); } catch (e) {}
+          var title = titleOf(t), code = codeOf(t);   // a track: code + title ("FF7 012" + name); Game default / Silence: label only
+          // 11-28 (Nyx's layout): the code on the left, the title in its own column (TMP <pos>), no "Music:" prefix
+          var txt = title ? code + "<pos=30%>" + title : code;
+          // 11-28 (Nyx: long titles ran off the box): the title is its own label in a clipped strip right after the code;
+          // too long for it, it scrolls sideways (see "the title strip" below). The old one-label layout if the strip fails.
+          var strip = false; try { strip = mqBuild(); } catch (e) { mq.failed = true; wlog("! title strip: " + (e.stack || e)); }
+          if (setLabel && alive(setLabel)) try { setLabel.method("set_text").invoke(I.string(strip ? code : txt)); } catch (e) {}
+          if (strip) try { mqSet(title || ""); } catch (e) { wlog("! title strip text: " + e); }
+          hideSel();
+        };
+        // 11-28: the box's own small label is switched off, not just blanked - the box rewrites it on every select (Nyx:
+        // "Hide Music Menu", then re-shown, left that text drawn over the code)
+        var hideSel = function () {
+          if (!selLabel || !alive(selLabel)) return;
+          try { selLabel.method("set_text").invoke(I.string("")); if (selLabel.method("get_enabled").invoke()) selLabel.method("set_enabled").invoke(false); } catch (e) {}
         };
         // the small label: the box's own text that shows the picked entry (found by its text after the first select)
         var findSel = function (want) {
@@ -206,6 +375,11 @@
             if (setLabel && x.handle.equals(setLabel.handle)) continue;
             if ((x.method("get_text").invoke().content || "") === want) { selLabel = x; wlog("code label: " + nameOf(x.method("get_gameObject").invoke())); return; } }
           } catch (e) { wlog("! code label: " + e); }
+          // fallback: the box's own TMP named "Label" (11-28: by text alone it was missed once and stayed drawn over the code)
+          try { var ts2 = kidsOf(box.method("get_gameObject").invoke(), TMPK); for (var t2 = 0; t2 < ts2.length; t2++) { var y = ts2.get(t2);
+            if (setLabel && y.handle.equals(setLabel.handle)) continue;
+            if (nameOf(y.method("get_gameObject").invoke()) === "Label") { selLabel = y; wlog("code label (by name): Label"); return; } }
+          } catch (e) {}
           wlog("! code label: no text \"" + want + "\" in the box");
         };
         // long titles: the big label shrinks to fit on one line
@@ -213,7 +387,78 @@
           if (!setLabel || !alive(setLabel)) return;
           try { var f = setLabel.method("get_fontSize").invoke(); setLabel.method("set_fontSizeMax").invoke(f); setLabel.method("set_fontSizeMin").invoke(f * 0.45); setLabel.method("set_enableAutoSizing").invoke(true); } catch (e) { wlog("! fit: " + e); }
           try { setLabel.method("set_enableWordWrapping").invoke(false); } catch (e) {}
+          // left-align the label: the prefab (Story chapter name) is right-aligned, which pushed the "Music:" line to the
+          // right edge once the code label was cleared. 513 = TMP TextAlignmentOptions.MidlineLeft (middle row, left).
+          try { setLabel.method("set_alignment").invoke(513); } catch (e) { wlog("! align: " + e); }
+          // 11-28: left alignment alone did nothing for Nyx - the label's own rect hugs its text and is pinned to the
+          // right. So the rect is stretched across the box (left edge to just before the arrow) and any fitter that
+          // resizes it to the text is switched off; the text then starts at the box's left edge.
+          try {
+            var lgo = setLabel.method("get_gameObject").invoke();
+            var cs = lgo.method("GetComponents", 1).overload("System.Type").invoke(UIK.class("UnityEngine.UI.ContentSizeFitter").type.object);
+            for (var c = 0; c < cs.length; c++) cs.get(c).method("set_enabled").invoke(false);
+            var lrt = setLabel.method("get_transform").invoke(), bw = Number(box.method("get_transform").invoke().method("get_sizeDelta").invoke().field("x").value) || 600;
+            var amin = lrt.method("get_anchorMin").invoke(), amax = lrt.method("get_anchorMax").invoke();
+            v2set(lrt, "get_anchorMin", "set_anchorMin", 0, amin.field("y").value);
+            v2set(lrt, "get_anchorMax", "set_anchorMax", 1, amax.field("y").value);
+            v2set(lrt, "get_pivot", "set_pivot", 0, lrt.method("get_pivot").invoke().field("y").value);
+            var omin = lrt.method("get_offsetMin").invoke(), omax = lrt.method("get_offsetMax").invoke();
+            v2set(lrt, "get_offsetMin", "set_offsetMin", bw * 0.04, omin.field("y").value);
+            v2set(lrt, "get_offsetMax", "set_offsetMax", -bw * 0.12, omax.field("y").value);
+            wlog("label stretched across the box (box width " + bw.toFixed(0) + ", " + cs.length + " fitter(s) off)");
+          } catch (e) { wlog("! label stretch: " + e); }
         };
+        // ---- the title strip (11-28, Nyx): the closed box's code stays in the big label, the title gets its own label in a
+        // strip that starts just past the widest code ("FF7 000"); the strip clips (RectMask2D). A title wider than the strip
+        // scrolls left in a loop (title, gap, title again: seamless), holding 1.5 s at the start of each round.
+        var mq = { t: null, trt: null, crt: null, loop: 0, started: 0, failed: false };
+        var MQ_SPEED = 45, MQ_HOLD = 1500, MQ_GAP = "\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0";
+        var mqPos = null;
+        var mqBuild = function () {
+          if (mq.t && alive(mq.t)) return true;
+          if (mq.failed || !setLabel || !alive(setLabel)) return false;
+          var lgo = setLabel.method("get_gameObject").invoke(), layer = lgo.method("get_layer").invoke(), lrt = setLabel.method("get_transform").invoke();
+          var fs = Number(setLabel.method("get_fontSize").invoke());
+          try { var fmax = Number(setLabel.method("get_fontSizeMax").invoke()); if (fmax > fs) fs = fmax; setLabel.method("set_enableAutoSizing").invoke(false); setLabel.method("set_fontSize").invoke(fs); } catch (e) {}
+          var pref = function (t, s) { return Number(t.method("GetPreferredValues", 1).invoke(I.string(s)).field("x").value); };
+          var cw = 0; SETS.forEach(function (s) { try { cw = Math.max(cw, pref(setLabel, s[0].toUpperCase() + " 000")); } catch (e) {} });
+          if (!(cw > 0)) cw = fs * 4;
+          var clip = mkGo("ffec-title-clip", lrt, layer), crt = clip.method("get_transform").invoke();
+          clip.method("AddComponent").overload("System.Type").invoke(UIK.class("UnityEngine.UI.RectMask2D").type.object);
+          place(crt, 0, 0, 1, 1, 0); v2set(crt, "get_offsetMin", "set_offsetMin", cw + fs * 0.8, 0);
+          var tg = mkGo("ffec-title", crt, layer), trt = tg.method("get_transform").invoke();
+          v2set(trt, "get_anchorMin", "set_anchorMin", 0, 0); v2set(trt, "get_anchorMax", "set_anchorMax", 0, 1); v2set(trt, "get_pivot", "set_pivot", 0, 0.5);
+          v2set(trt, "get_offsetMin", "set_offsetMin", 0, 0); v2set(trt, "get_offsetMax", "set_offsetMax", 10, 0);
+          var t = tg.method("AddComponent").overload("System.Type").invoke(TMPK.type.object);
+          try { t.method("set_font").invoke(setLabel.method("get_font").invoke()); } catch (e) {}
+          try { t.method("set_fontSharedMaterial").invoke(setLabel.method("get_fontSharedMaterial").invoke()); } catch (e) {}
+          t.method("set_fontSize").invoke(fs); t.method("set_alignment").invoke(513); t.method("set_raycastTarget").invoke(false);   // 513 = MidlineLeft
+          try { t.method("set_enableWordWrapping").invoke(false); } catch (e) {}
+          try { t.method("set_color").invoke(setLabel.method("get_color").invoke()); } catch (e) {}
+          if (!mqPos) mqPos = new NativeFunction(RTK.method("set_anchoredPosition", 1).virtualAddress, "void", ["pointer", ["float", "float"], "pointer"]);
+          mq.t = t; mq.trt = trt; mq.crt = crt; mq.pref = function (s) { return pref(t, s); };
+          wlog("title strip: starts " + (cw + fs * 0.8).toFixed(0) + " px in (codes up to " + cw.toFixed(0) + " px, font " + fs.toFixed(1) + ")");
+          return true;
+        };
+        var mqSet = function (title) {
+          var t = mq.t, w = title ? mq.pref(title) : 0, room = Number(mq.crt.method("get_rect").invoke().field("m_Width").value);
+          var shown = title, tw = w; mq.loop = 0;
+          if (w > room - 2) { shown = title + MQ_GAP + title; tw = mq.pref(shown); mq.loop = tw - w; }
+          t.method("set_text").invoke(I.string(shown));
+          v2set(mq.trt, "get_sizeDelta", "set_sizeDelta", tw + 4, mq.trt.method("get_sizeDelta").invoke().field("y").value);
+          mqPos(mq.trt.handle, [0, 0], NULL); mq.started = Date.now();
+          if (mq.loop) wlog("title scrolls: " + w.toFixed(0) + " px in a " + room.toFixed(0) + " px strip");
+        };
+        setInterval(function () {
+          if (!mq.loop || !mq.t) return;
+          I.perform(function () {
+            try {
+              if (!alive(mq.t)) { mq.t = null; mq.loop = 0; return; }
+              var cyc = MQ_HOLD + mq.loop / MQ_SPEED * 1000, p = (Date.now() - mq.started) % cyc;
+              mqPos(mq.trt.handle, [p < MQ_HOLD ? 0 : -(p - MQ_HOLD) / 1000 * MQ_SPEED, 0], NULL);
+            } catch (e) {}
+          }, "main");
+        }, 40);
         var fill = function () {
           var LIST = I.corlib.class("System.Collections.Generic.List`1").inflate(DOM);
           var list = LIST.alloc(); list.method(".ctor", 0).invoke();
@@ -267,7 +512,7 @@
           var rt = go.method("get_transform").invoke();
           v2set(rt, "get_anchorMin", "set_anchorMin", 1, 0); v2set(rt, "get_anchorMax", "set_anchorMax", 1, 0); v2set(rt, "get_pivot", "set_pivot", 1, 0);
           // the bottom-right corner (11-19, tester's pick; the new-account guide-mission bar is raised above it instead, below)
-          v2set(rt, "get_anchoredPosition", "set_anchoredPosition", -26, 23.5);
+          v2set(rt, "get_anchoredPosition", "set_anchoredPosition", -26, 8);   // 11-28: was 23.5 (tester: lower)
           try { var ls = rt.method("get_localScale").invoke(); ls.field("x").value = 1; ls.field("y").value = 1; ls.field("z").value = 1; rt.method("set_localScale").invoke(ls); } catch (e) {}
           rt.method("SetAsLastSibling").invoke();
           // as tested 11-18: the copied fade groups fully visible, the list's own canvas drawn over Home
@@ -277,8 +522,117 @@
           try { var ts = kidsOf(go, TMPK); for (var t = 0; t < ts.length; t++) if (nameOf(ts.get(t).method("get_gameObject").invoke()) === "ChapterNameLabel") { setLabel = ts.get(t); break; } } catch (e) {}
           fitBig();
           fill();
+          try { addControls(go); } catch (e) { wlog("! controls: " + (e.stack || e)); }
           wlog("box on Home (bottom right, opens upward; " + ENTRIES.length + " entries)");
         };
+        // ---- the controls row (11-28; above the box, Nyx's pick): prev  play/pause  next  shuffle  loop  vol-  BGM nn  vol+
+        // Plain uGUI built here (Image + Button + a TextMeshPro label, the box's own font), a child of the box so it
+        // shows, hides and goes with it. The box's list opens upward over it (its canvases sort above).
+        var ctl = null, ctlKeep = [], ctlLast = "";
+        var UAK = core.class("UnityEngine.Events.UnityAction");
+        var mkGo = function (name, parent, layer) {
+          var g = GOK.alloc(); g.method(".ctor", 1).invoke(I.string(name));
+          g.method("AddComponent").overload("System.Type").invoke(RTK.type.object);
+          g.method("set_layer").invoke(layer);
+          g.method("get_transform").invoke().method("SetParent").overload("UnityEngine.Transform", "System.Boolean").invoke(parent, false);
+          return g;
+        };
+        var place = function (rt, x0, y0, x1, y1, inset) {
+          v2set(rt, "get_anchorMin", "set_anchorMin", x0, y0); v2set(rt, "get_anchorMax", "set_anchorMax", x1, y1);
+          v2set(rt, "get_offsetMin", "set_offsetMin", inset, inset); v2set(rt, "get_offsetMax", "set_offsetMax", -inset, -inset);
+        };
+        var colorOf = function (g, r, gg, b, a) { var c = g.method("get_color").invoke(); c.field("r").value = r; c.field("g").value = gg; c.field("b").value = b; c.field("a").value = a; g.method("set_color").invoke(c); };
+        // icon textures, made once (hideFlags 32 = DontUnloadUnusedAsset: kept across Home's scene loads)
+        var TEX = {}, T2D = core.class("UnityEngine.Texture2D"), LOADIMG = null;
+        var texOf = function (n) {
+          if (TEX[n] && alive(TEX[n])) return TEX[n];
+          if (!ICONS[n]) return null;
+          try {
+            if (!LOADIMG) LOADIMG = I.domain.assembly("UnityEngine.ImageConversionModule").image.class("UnityEngine.ImageConversion").method("LoadImage", 2);
+            var tex = T2D.alloc(); tex.method(".ctor", 2).invoke(2, 2);
+            var arr = I.array(I.corlib.class("System.Byte"), unb64(ICONS[n]));
+            if (!LOADIMG.invoke(tex, arr)) { wlog("! icon " + n + ": LoadImage failed"); return null; }
+            try { tex.method("set_hideFlags").invoke(32); } catch (e) {}
+            try { tex.method("set_wrapMode").invoke(1); } catch (e) {}   // 1 = Clamp
+            try { tex.ref(true); } catch (e) {}
+            TEX[n] = tex; alive(tex);
+            return tex;
+          } catch (e) { wlog("! icon " + n + ": " + e); return null; }
+        };
+        var addControls = function (boxGo) {
+          var IMG = UIK.class("UnityEngine.UI.Image"), BTN = UIK.class("UnityEngine.UI.Button"), RAW = UIK.class("UnityEngine.UI.RawImage");
+          var layer = boxGo.method("get_layer").invoke(), brt = boxGo.method("get_transform").invoke();
+          var bh = Number(brt.method("get_sizeDelta").invoke().field("y").value) || 80, h = Math.max(28, bh * 0.5);   // 11-28: was 0.8 - too big, ran into Notices
+          var font = null; try { font = setLabel && setLabel.method("get_font").invoke(); } catch (e) {}
+          var row = mkGo("ffec-music-controls", brt, layer), rrt = row.method("get_transform").invoke();
+          v2set(rrt, "get_anchorMin", "set_anchorMin", 0, 1); v2set(rrt, "get_anchorMax", "set_anchorMax", 1, 1); v2set(rrt, "get_pivot", "set_pivot", 0.5, 0);
+          v2set(rrt, "get_sizeDelta", "set_sizeDelta", 0, h); v2set(rrt, "get_anchoredPosition", "set_anchoredPosition", 0, 4);
+          // 11-28 (tester): one plain background for the whole row (no edge); the buttons are clear
+          var rim = row.method("AddComponent").overload("System.Type").invoke(IMG.type.object); colorOf(rim, 0.04, 0.07, 0.12, 0.88);
+          // [key, width share, action] - "vol" is a readout, not a button
+          var KEYS = [["prev", 1, function () { step(-1); }], ["play", 1, function () { setPause(!paused, "button"); }], ["next", 1, function () { step(1); }],
+                      ["shuf", 1, shuffle], ["loop", 1.3, function () { saveKey("homemusicloop", loopAll ? "one" : "all"); startedAt = Date.now(); pausedMs = 0; wlog("loop -> " + (loopAll ? "all" : "one")); }],
+                      ["vdn", 0.8, function () { setVol(-10); }], ["vol", 1.6, null], ["vup", 0.8, function () { setVol(10); }]];
+          var total = KEYS.reduce(function (s, k) { return s + k[1]; }, 0), x = 0, texts = {}, raws = {};
+          ctlKeep = [];
+          KEYS.forEach(function (k) {
+            var b = mkGo("ffec-music-" + k[0], rrt, layer), brt2 = b.method("get_transform").invoke();
+            place(brt2, x / total, 0, (x + k[1]) / total, 1, 0); x += k[1];
+            if (k[2]) {
+              var im = b.method("AddComponent").overload("System.Type").invoke(IMG.type.object); colorOf(im, 1, 1, 1, 0);   // clear, still clickable
+              var bt = b.method("AddComponent").overload("System.Type").invoke(BTN.type.object); bt.method("set_targetGraphic").invoke(im);
+              var fn = k[2], key = k[0];
+              var d = I.delegate(UAK, function () { try { fn(); refresh(true); } catch (e) { wlog("! button " + key + ": " + e); } });
+              ctlKeep.push(d);
+              bt.method("get_onClick").invoke().method("AddListener").invoke(d);
+            }
+            var tg = mkGo("label", brt2, layer); place(tg.method("get_transform").invoke(), 0, 0, 1, 1, 0);
+            var t = tg.method("AddComponent").overload("System.Type").invoke(TMPK.type.object);
+            if (font && !font.isNull()) t.method("set_font").invoke(font);
+            t.method("set_fontSize").invoke(h * 0.55); t.method("set_alignment").invoke(514);   // 514 = TMP Center
+            t.method("set_raycastTarget").invoke(false);
+            try { t.method("set_enableWordWrapping").invoke(false); } catch (e) {}
+            texts[k[0]] = t;
+            // the icon: a square RawImage in the middle of the button (the text above stays as the fallback)
+            if (k[2]) try {
+              var ig = mkGo("icon", brt2, layer), irt = ig.method("get_transform").invoke();
+              v2set(irt, "get_anchorMin", "set_anchorMin", 0.5, 0.5); v2set(irt, "get_anchorMax", "set_anchorMax", 0.5, 0.5);
+              v2set(irt, "get_sizeDelta", "set_sizeDelta", h * 1.05, h * 1.05);   // 11-28: was 0.62, too small (the PNGs carry their own margin)
+              v2set(irt, "get_anchoredPosition", "set_anchoredPosition", 0, 0);
+              var ri = ig.method("AddComponent").overload("System.Type").invoke(RAW.type.object);
+              ri.method("set_raycastTarget").invoke(false);
+              raws[k[0]] = ri;
+            } catch (e) { wlog("! icon slot " + k[0] + ": " + e); }
+          });
+          ctl = { row: row, t: texts, r: raws, tex: {} }; alive(row); ctlLast = "";
+          refresh(true);
+          wlog("controls row above the box (" + KEYS.length + " parts, height " + h.toFixed(0) + ")");
+        };
+        // the buttons' labels follow the state (pause, loop mode, volume); ASCII-safe glyphs - the game font is CJK
+        var refresh = function (force) {
+          if (!ctl || !alive(ctl.row)) return;
+          hideSel();
+          var v = bgmVol();
+          var s = { prev: "|<", play: paused ? ">" : "||", next: ">|", shuf: "RND", loop: loopAll ? "ALL" : "1",
+                    vdn: "-", vol: v ? (v.mute ? "BGM off" : "BGM " + v.vol) : "BGM ?", vup: "+" };
+          // [icon, tint]: white; shuffle lit (blue) when on, dim when off; loop always lit, its icon one / all
+          var ON = [0.45, 0.8, 1, 1], W = [1, 1, 1, 0.95], DIM = [1, 1, 1, 0.4];
+          var ic = { prev: ["prev", W], play: [paused ? "play" : "pause", W], next: ["next", W], shuf: ["shuffle", shuffleOn ? ON : DIM],
+                     loop: [loopAll ? "repeat" : "repeat1", ON], vdn: ["voldown", W], vup: ["volup", W] };
+          var sig = JSON.stringify([s, ic]); if (!force && sig === ctlLast) return; ctlLast = sig;
+          Object.keys(s).forEach(function (k) {
+            var r = ctl.r[k], txt = s[k];
+            if (r && ic[k]) try {
+              var tex = texOf(ic[k][0]);
+              if (tex) {
+                if (ctl.tex[k] !== ic[k][0]) { r.method("set_texture").invoke(tex); ctl.tex[k] = ic[k][0]; }
+                var c = ic[k][1]; colorOf(r, c[0], c[1], c[2], c[3]); txt = "";
+              }
+            } catch (e) { wlog("! icon " + k + ": " + e); }
+            try { ctl.t[k].method("set_text").invoke(I.string(txt)); } catch (e) {}
+          });
+        };
+        setInterval(function () { if (ctl) I.perform(function () { try { refresh(false); } catch (e) {} }, "main"); }, 500);
         // Shown only while Home is on its own Top page. Story, the battle menus, Growth etc. are pages of the same Home
         // screen (HomeContentState: Top = 1), not other screens, so Home's open / close calls don't follow them; and a
         // return from a deeper screen (Growth > Characters) may skip OnOpenComplete (11-18). So: checked 4 times a second
@@ -333,7 +687,9 @@
           try {
             var i = new I.Object(a[1]).method("get_Index").invoke(), e = ENTRIES[i];
             if (!e || e.cue === null) return;
-            save(e.cue); live = null; showSet(e.cue);
+            if (e.cue === "hide") { setOn(false); try { showBox(false); } catch (hx) {} wlog("box hidden via menu, song keeps playing (re-show in Reunion Mods > Menu Behaviour > Music Box on Home)");
+              later(0, function () { var c = choice(); selectIn(c); showSet(c); }, "unselect hide"); return; }   // the box keeps the song, not "Hide"
+            setPause(false, "new pick"); save(e.cue); live = null; startedAt = Date.now(); pausedMs = 0; showSet(e.cue);
             later(0, function () { showSet(e.cue); }, "labels");   // after the box writes the picked title into its label
             wlog("picked " + (e.name || e.label));
           } catch (err) { wlog("! pick: " + err); }
@@ -345,7 +701,7 @@
           var la = ADDR.methods.filter(function (m) { return m.name === "LoadAssetAsync" && m.isGeneric && m.parameterCount === 1 && m.parameters[0].type.name === "System.Object"; })[0];
           addrLoad = la.inflate(core.class("UnityEngine.GameObject"));
         } catch (e) { wlog("! Addressables: " + e); }
-        wlog("ready (on=" + on + ", " + hooked + " BGM player methods, " + (ENTRIES.length - 3 - SETS.length) + " tracks)");
+        wlog("ready (on=" + on + ", " + hooked + " BGM player methods, " + (ENTRIES.length - 4 - SETS.length) + " tracks)");
       } catch (e) { wlog("NOT installed: " + (e.stack || e)); }
     });
   }

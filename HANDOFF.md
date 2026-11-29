@@ -154,6 +154,26 @@ python make_companion.py ffec-mods.js ffec-mods.companion.js
 ```
 `draw_outfit.js` is `draw_outfit.tpl.js` with `__DRAWDATA__` replaced by `drawdata.json`.
 
+### 5.1 The server script is the base (11-28)
+Jabro serves this bundle from the server (manifest `https://edge.example.invalid/modder/manifest`, key `android`; 7.5).
+On 11-28 `bundled/ffec-mods.js` was set to his served 1.6.166 file (all our mods + his Home music box controls and
+Home wisp), and those two modules were extracted to `mod-sources/home_music.js` / `home_wisp.js` (port markers in the
+bundle, so `tools/port_ios.py splice` replaces them in place). **Before new work, diff the served file against the
+repo bundle** - his server-side changes land there first. Release copy for him: `C:\Ever Crisis\server-scripts\android\`.
+
+Changes made on top of 1.6.166 (commit 2e00d64), for porting to iOS:
+- **Log redirect** (`one_log.js`, "the old per-mod files go here"): Frida's `File` is wrapped before any mod runs, so a
+  write to `ffec/ffec-gadget.log`, `ffec-reunionpc.log` or `ffec-pcskips.log` goes to `Reunion-log.txt`. The music box
+  and wisp log to `ffec-gadget.log`, which one_log deletes 30 s in - their lines were lost. Header line: "[log] mods
+  writing the old per-mod files (ffec-gadget.log etc.) write here".
+- **Music box BGM -/+** (`home_music.js`, `setVol`, "Clone is stripped"): `OptionSettingSound.Clone` doesn't exist in the
+  Android build ("couldn't find non-static method Clone"); a copy is made with `CreateDefaultOptionSettingSound()` +
+  `CopyFrom(current)`, else the current object is changed. Then saved and applied as before. Check iOS has `Clone`.
+- **Music box title strip** (`home_music.js`, "the title strip", `mqBuild` / `mqSet`): the closed box's big label shows
+  the code only; the title is a new TextMeshProUGUI in a RectMask2D strip starting just past the widest code
+  ("FF7 000" etc., measured with GetPreferredValues). Wider than the strip: text = title + 8 nbsp + title, moved left
+  by a 40 ms timer at 45 px/s, 1.5 s hold each round (seamless loop). Falls back to the old one-label layout.
+
 ## 6. Battle servers and co-op (client side, all in the script's `max_damage.js`)
 
 ### 6.1 Max Damage Challenge
