@@ -3696,6 +3696,23 @@ setTimeout(function () {
   try { s.push("unity " + Il2Cpp.unityVersion); } catch (e) { s.push("unity: " + e.message); }
   bootLog("[ffec] 20 s in: " + s.join(", "));
 }, 20000);
+
+// ---- ffec-frame (11-30): ONE native listener on Canvas.SendWillRenderCanvases (runs every frame on UnityMain), shared
+// by every mod that does work there. Seven mods used to attach their own, four of them 30 s in (draw-outfit x3,
+// stamp-sheet), adding listeners to a function the game was inside at that moment. Rhenais's libffecmods SIGSEGVs
+// (11-28..30: UnityMain in Frida's listener loop, reading a freed listener list whose memory now held /proc/self/maps
+// text) all came within ~1 s of that 30 s burst. Now only the first caller adds a native hook; later ones join a JS list.
+var ffecFrame = (function () {
+  var lists = {};
+  return function (addr, cb) {
+    var k = addr.toString(), l = lists[k];
+    if (!l) {
+      l = lists[k] = [];
+      Interceptor.attach(addr, { onEnter: function () { for (var i = 0; i < l.length; i++) try { l[i].call(this); } catch (e) {} } });
+    }
+    l.push(cb.onEnter);
+  };
+})();
 // ---- ffec-iconrows (10-03): every buff / debuff / status icon at once, in rows, instead of Square's 6-at-a-time pages.
 // Square: CharacterStatusEffectIconPresenter (MaxDisplayCount = 6). A timer lambda (<Setup>b__15, RVA 0x138BAC0) bumps
 // displayIndex and calls UpdateIconsActive (RVA 0x1381610) every few seconds - for EVERY icon row, even with <= 6 icons;
@@ -4299,7 +4316,7 @@ setTimeout(function () {
         try {
           var CVc = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas"), swr = CVc.tryMethod("SendWillRenderCanvases", 0);
           if (swr) {
-            Interceptor.attach(swr.virtualAddress, { onEnter: function () { if (patched && rowsSeen) try { flushRows(); } catch (e) { if (fails++ < 8) ilog("flush: " + e); } } });
+            ffecFrame(swr.virtualAddress, { onEnter: function () { if (patched && rowsSeen) try { flushRows(); } catch (e) { if (fails++ < 8) ilog("flush: " + e); } } });
             drawHooked = true; ilog("icon rows laid out once per frame (Canvas.SendWillRenderCanvases)");
           } else ilog("Canvas.SendWillRenderCanvases not found: icon rows laid out on every update");
         } catch (e) { ilog("before drawing: not installed: " + e); }
@@ -5353,7 +5370,7 @@ setTimeout(function () {
         try {
           var swr = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
           if (swr) {
-            Interceptor.attach(swr.virtualAddress, { onEnter: function () { if (enabled()) { try { flush(); } catch (e) { if (fails++ < 8) alog("flush: " + e); } } else dirty = {}; } });
+            ffecFrame(swr.virtualAddress, { onEnter: function () { if (enabled()) { try { flush(); } catch (e) { if (fails++ < 8) alog("flush: " + e); } } else dirty = {}; } });
             drawHooked = true; alog("bars laid out once per frame, before drawing");
           } else alog("Canvas.SendWillRenderCanvases not found - bars laid out on every update as before");
         } catch (e) { alog("before drawing: not installed: " + e); }
@@ -5938,7 +5955,7 @@ setTimeout(function () {
         try {
           var swr = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
           if (!swr) throw new Error("Canvas.SendWillRenderCanvases not found");
-          Interceptor.attach(swr.virtualAddress, { onEnter: function () {
+          ffecFrame(swr.virtualAddress, { onEnter: function () {
             if (!eyes.length) return;
             if (eyeGen !== gen) { eyes = []; return; }
             try {
@@ -6022,7 +6039,7 @@ setTimeout(function () {
         };
         try {
           var swrH = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
-          Interceptor.attach(swrH.virtualAddress, { onEnter: function () {
+          ffecFrame(swrH.virtualAddress, { onEnter: function () {
             if (!hairR.length && !hairH.length) return;
             if (hairRGen !== gen) { hairR = []; hairH = []; return; }
             try {
@@ -6076,7 +6093,7 @@ setTimeout(function () {
         };
         try {
           var swr2 = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
-          Interceptor.attach(swr2.virtualAddress, { onEnter: function () {
+          ffecFrame(swr2.virtualAddress, { onEnter: function () {
             if (!legs.length) return;
             if (legGen !== gen) { legs = []; return; }
             try {
@@ -6322,7 +6339,7 @@ setTimeout(function () {
           if (!isOn() || fast) return;
           armed = true; at = Date.now();
         } });
-        Interceptor.attach(I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").method("SendWillRenderCanvases", 0).virtualAddress, { onEnter: function () {
+        ffecFrame(I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").method("SendWillRenderCanvases", 0).virtualAddress, { onEnter: function () {
           if (armed && tapped()) go();
         } });
         Interceptor.attach(ssm.method("SetTapDead", 1).virtualAddress, { onEnter: function (a) {
@@ -6389,7 +6406,7 @@ setTimeout(function () {
           return null;
         };
         var CANVAS = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas");
-        Interceptor.attach(CANVAS.method("SendWillRenderCanvases").virtualAddress, { onEnter: function () {
+        ffecFrame(CANVAS.method("SendWillRenderCanvases").virtualAddress, { onEnter: function () {
           if (!dimCG) return;
           if (cur || Date.now() < dimUntil) { try { if (alive(dimCG)) CGA(dimCG.handle, 0, NULL); else dimCG = null; } catch (e) { dimCG = null; } }
           else dimCG = null;

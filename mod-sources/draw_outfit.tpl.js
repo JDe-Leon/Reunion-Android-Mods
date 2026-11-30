@@ -115,7 +115,7 @@
         try {
           var swr = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
           if (!swr) throw new Error("Canvas.SendWillRenderCanvases not found");
-          Interceptor.attach(swr.virtualAddress, { onEnter: function () {
+          ffecFrame(swr.virtualAddress, { onEnter: function () {
             if (!eyes.length) return;
             if (eyeGen !== gen) { eyes = []; return; }
             try {
@@ -199,7 +199,7 @@
         };
         try {
           var swrH = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
-          Interceptor.attach(swrH.virtualAddress, { onEnter: function () {
+          ffecFrame(swrH.virtualAddress, { onEnter: function () {
             if (!hairR.length && !hairH.length) return;
             if (hairRGen !== gen) { hairR = []; hairH = []; return; }
             try {
@@ -253,7 +253,7 @@
         };
         try {
           var swr2 = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
-          Interceptor.attach(swr2.virtualAddress, { onEnter: function () {
+          ffecFrame(swr2.virtualAddress, { onEnter: function () {
             if (!legs.length) return;
             if (legGen !== gen) { legs = []; return; }
             try {

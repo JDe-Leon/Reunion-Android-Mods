@@ -247,7 +247,7 @@
         try {
           var swr = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").tryMethod("SendWillRenderCanvases", 0);
           if (swr) {
-            Interceptor.attach(swr.virtualAddress, { onEnter: function () { if (enabled()) { try { flush(); } catch (e) { if (fails++ < 8) alog("flush: " + e); } } else dirty = {}; } });
+            ffecFrame(swr.virtualAddress, { onEnter: function () { if (enabled()) { try { flush(); } catch (e) { if (fails++ < 8) alog("flush: " + e); } } else dirty = {}; } });
             drawHooked = true; alog("bars laid out once per frame, before drawing");
           } else alog("Canvas.SendWillRenderCanvases not found - bars laid out on every update as before");
         } catch (e) { alog("before drawing: not installed: " + e); }

@@ -45,6 +45,24 @@ function ilModule() {
     enumerateRanges: function (prot) { return Process.enumerateRanges(prot).filter(function (x) { return x.base.compare(base) >= 0 && x.base.compare(end) < 0; }); } };
 }
 '''
+FRAME = r'''
+// ---- ffec-frame (11-30): ONE native listener on Canvas.SendWillRenderCanvases (runs every frame on UnityMain), shared
+// by every mod that does work there. Seven mods used to attach their own, four of them 30 s in (draw-outfit x3,
+// stamp-sheet), adding listeners to a function the game was inside at that moment. Rhenais's libffecmods SIGSEGVs
+// (11-28..30: UnityMain in Frida's listener loop, reading a freed listener list whose memory now held /proc/self/maps
+// text) all came within ~1 s of that 30 s burst. Now only the first caller adds a native hook; later ones join a JS list.
+var ffecFrame = (function () {
+  var lists = {};
+  return function (addr, cb) {
+    var k = addr.toString(), l = lists[k];
+    if (!l) {
+      l = lists[k] = [];
+      Interceptor.attach(addr, { onEnter: function () { for (var i = 0; i < l.length; i++) try { l[i].call(this); } catch (e) {} } });
+    }
+    l.push(cb.onEnter);
+  };
+})();
+'''
 DIAG = r'''
 setTimeout(function () {
   var s = []; try { var mm = Il2Cpp.module; s.push("module " + mm.name + " @" + mm.base); } catch (e) { s.push("module: " + e.message); }
@@ -538,7 +556,7 @@ sub('''        [["UpdateIconsActive", 0], ["Setup", 1]].forEach(function (d) {
         try {
           var CVc = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas"), swr = CVc.tryMethod("SendWillRenderCanvases", 0);
           if (swr) {
-            Interceptor.attach(swr.virtualAddress, { onEnter: function () { if (patched && rowsSeen) try { flushRows(); } catch (e) { if (fails++ < 8) ilog("flush: " + e); } } });
+            ffecFrame(swr.virtualAddress, { onEnter: function () { if (patched && rowsSeen) try { flushRows(); } catch (e) { if (fails++ < 8) ilog("flush: " + e); } } });
             drawHooked = true; ilog("icon rows laid out once per frame (Canvas.SendWillRenderCanvases)");
           } else ilog("Canvas.SendWillRenderCanvases not found: icon rows laid out on every update");
         } catch (e) { ilog("before drawing: not installed: " + e); }
@@ -555,5 +573,5 @@ sub('''          moved = {}; compacted = {}; NMC = {};
           ilog("battle over: its objects let go");''')
 
 for x in ['buff_timers.js', 'atb_spacing.js', 'lb_skip.js', 'battle_turbo.js', 'draw_outfit.js', 'stamp_sheet.js', 'notices.js', 'party_share.js', 'home_music.js', 'max_damage.js', 'score_dungeon.js', 'story_scenes.js', 'story_extras.js', 'menu_mods.js']: m = m + '\n' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), x), encoding='utf-8').read()
-open(out, 'w', encoding='utf-8', newline='\n').write(IL_MODULE + bridge + '\ninit_dist();\nbootLog("[ffec] bridge loaded");\n' + DIAG + m)
+open(out, 'w', encoding='utf-8', newline='\n').write(IL_MODULE + bridge + '\ninit_dist();\nbootLog("[ffec] bridge loaded");\n' + DIAG + FRAME + m)
 print('ok', len(bridge), len(m))

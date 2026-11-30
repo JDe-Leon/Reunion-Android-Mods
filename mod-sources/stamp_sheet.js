@@ -48,7 +48,7 @@
           if (!isOn() || fast) return;
           armed = true; at = Date.now();
         } });
-        Interceptor.attach(I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").method("SendWillRenderCanvases", 0).virtualAddress, { onEnter: function () {
+        ffecFrame(I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas").method("SendWillRenderCanvases", 0).virtualAddress, { onEnter: function () {
           if (armed && tapped()) go();
         } });
         Interceptor.attach(ssm.method("SetTapDead", 1).virtualAddress, { onEnter: function (a) {

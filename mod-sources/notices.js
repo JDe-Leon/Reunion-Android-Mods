@@ -51,7 +51,7 @@
           return null;
         };
         var CANVAS = I.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas");
-        Interceptor.attach(CANVAS.method("SendWillRenderCanvases").virtualAddress, { onEnter: function () {
+        ffecFrame(CANVAS.method("SendWillRenderCanvases").virtualAddress, { onEnter: function () {
           if (!dimCG) return;
           if (cur || Date.now() < dimUntil) { try { if (alive(dimCG)) CGA(dimCG.handle, 0, NULL); else dimCG = null; } catch (e) { dimCG = null; } }
           else dimCG = null;
