@@ -12,7 +12,7 @@
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
   var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
-  function dlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [max-damage] " + s + "\n"); f.close(); } catch (e) {} }
+  function dlog(s) { try { var k = String(s).replace(/\d+(\.\d+)?/g, "#"), r = dlog.seen || (dlog.seen = {}); r[k] = (r[k] || 0) + 1; if (r[k] > 3) return; if (r[k] === 3) s += "  (repeats not logged after this)"; var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [max-damage] " + s + "\n"); f.close(); } catch (e) {} }
   var on = true, readAt = 0;
   function enabled() {
     var t = Date.now(); if (t - readAt < 1000) return on; readAt = t;
@@ -144,7 +144,7 @@
     try {
       var TM = img.classes.filter(function (c) { return c.name === "TotalDamageScoreModel"; })[0];
       var getT = TM.methods.filter(function (m) { return m.name === "get_CurrentTotalDamage"; })[0];
-      TM.methods.forEach(function (m) { dlog("score model " + sig(m)); });
+      // 11-30: the per-launch dump of TotalDamageScoreModel's methods (15 lines every launch) is gone
       var readT = getT ? new NativeFunction(getT.virtualAddress, /64/.test(getT.returnType.name) ? "int64" : "int", ["pointer", "pointer"]) : null;
       function read(self) { try { var v = Number(readT(self, getT.handle)); if (v > total) total = v; } catch (e) {} }
       TM.methods.filter(function (m) { return /^(AddTotalDamage|ApplyTotalDamageRate)$/.test(m.name); }).forEach(function (m) {

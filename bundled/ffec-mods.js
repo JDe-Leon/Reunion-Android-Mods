@@ -3731,7 +3731,7 @@ var ffecFrame = (function () {
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
   var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
-  function ilog(s) { console.log("[all-buff-icons] " + s); try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [all-buff-icons] " + s + "\n"); f.close(); } catch (e) {} }
+  function ilog(s) { console.log("[all-buff-icons] " + s); try { var k = String(s).replace(/\d+(\.\d+)?/g, "#"), r = ilog.seen || (ilog.seen = {}); r[k] = (r[k] || 0) + 1; if (r[k] > 3) return; if (r[k] === 3) s += "  (repeats not logged after this)"; var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [all-buff-icons] " + s + "\n"); f.close(); } catch (e) {} }
   // Reawakened (10-17): the layout is adjustable from Reawakened's Battle layout panel, which writes these keys to
   // ffec-features.json while the game runs; a change re-lays every icon row on screen at once (relayoutAll), so the
   // fight in progress is the preview. Defaults are the layout above. Canvas units; "up" values are added to y.
@@ -6781,7 +6781,7 @@ var ffecFrame = (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
   var FF = GD + "/ffec-features.json", LG = GD + "/ffec-gadget.log";
   var nlog = 0;
-  function wlog(s) { if (nlog++ > 400) return; if (typeof globalThis.ffecLog === "function") { try { globalThis.ffecLog("[home-music] " + s); return; } catch (e) {} } try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [home-music] " + s + "\n"); f.close(); } catch (e) {} }
+  function wlog(s) { var k = String(s).replace(/\d+(\.\d+)?/g, "#"), r = wlog.seen || (wlog.seen = {}); r[k] = (r[k] || 0) + 1; if (r[k] > 3) return; if (r[k] === 3) s += "  (repeats not logged after this)"; if (nlog++ > 400) return; if (typeof globalThis.ffecLog === "function") { try { globalThis.ffecLog("[home-music] " + s); return; } catch (e) {} } try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [home-music] " + s + "\n"); f.close(); } catch (e) {} }
   var HOME = "bgm_ff7_087";
   var SETS = [["ff7","Final Fantasy VII",["001","002","003","004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","024","025","026","027","028","029","032","034","035","036","037","039","040","041","042","043","044","045","046","047","048","049","050","051","053","054","057","058","060","061","062","063","064","065","066","067","068","069","070","072","073","074","075","076","078","082","083","086","087"]],["cc","Crisis Core",["004","005","006","007","008","009","010","011","012","013","014","015","016","017","018","019","020","021","022","023","025","026","027","028","029","030","032","033","034","035","036","037","038","040","041","042","043","044","045","046","047","050","052","053"]],["bc","Before Crisis",["001","002","003","004","005","006","007","008","009"]],["dc","Dirge of Cerberus",["001","008","010","012","014","016","018","019","020","021","022","023","024","025","026","027","033","034","036","037","038","040","041","042","043","052","053","060","062","064","066","067","068","070","071","072","073","075"]],["fs","The First Soldier",["002","003","004","005","006","007","008","009","010","011","012","013","014","016","017","019","020","021","022","023","024","026","027","028","029","030","031","032"]],["fs2","The First Soldier (2)",["001","002","003","004","005","006","007","008","009","010","011","012","013","014"]],["ev","Ever Crisis events",["001","002","003","004","006","007","009","010","012","014","015","017","018","020","021","023","024","025","026","027","028","029","030","031","032","034","035","036","037","038","039","040","041","044","045","046","047","048","050","051","052","053","054","055","056","057","058","059","063","064","065","066","067","071","072","074","078","079","080","081","082","083","084","086"]],["r01","Remake (r01)",["006","050","051","052","056","059","084","096","108","122","146","147"]],["r01i","Remake Intermission (r01i)",["03"]],["r01p","Remake (r01p)",["074"]],["r02","Rebirth (r02)",["021","074","151"]]];
   // track titles (Nyx's list ff7ec-bgm-ids.xlsx, Ed's audio-matched titles, battle-data matches, bgm-work audio matches); a track missing here shows "SET NNN"
@@ -7805,7 +7805,7 @@ var ffecFrame = (function () {
 (function () {
   var GD = "/storage/emulated/0/Android/data/com.square_enix.android_googleplay.ff7ecww/files/ffec";
   var FF = GD + "/ffec-features.json", LG = GD + "/Reunion-log.txt";
-  function dlog(s) { try { var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [max-damage] " + s + "\n"); f.close(); } catch (e) {} }
+  function dlog(s) { try { var k = String(s).replace(/\d+(\.\d+)?/g, "#"), r = dlog.seen || (dlog.seen = {}); r[k] = (r[k] || 0) + 1; if (r[k] > 3) return; if (r[k] === 3) s += "  (repeats not logged after this)"; var f = new File(LG, "a"); f.write(new Date().toISOString().substr(11, 12) + " [max-damage] " + s + "\n"); f.close(); } catch (e) {} }
   var on = true, readAt = 0;
   function enabled() {
     var t = Date.now(); if (t - readAt < 1000) return on; readAt = t;
@@ -7937,7 +7937,7 @@ var ffecFrame = (function () {
     try {
       var TM = img.classes.filter(function (c) { return c.name === "TotalDamageScoreModel"; })[0];
       var getT = TM.methods.filter(function (m) { return m.name === "get_CurrentTotalDamage"; })[0];
-      TM.methods.forEach(function (m) { dlog("score model " + sig(m)); });
+      // 11-30: the per-launch dump of TotalDamageScoreModel's methods (15 lines every launch) is gone
       var readT = getT ? new NativeFunction(getT.virtualAddress, /64/.test(getT.returnType.name) ? "int64" : "int", ["pointer", "pointer"]) : null;
       function read(self) { try { var v = Number(readT(self, getT.handle)); if (v > total) total = v; } catch (e) {} }
       TM.methods.filter(function (m) { return /^(AddTotalDamage|ApplyTotalDamageRate)$/.test(m.name); }).forEach(function (m) {
